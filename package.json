@@ -6,7 +6,7 @@
 		"node": ">=24.0.0 <25.0.0"
 	},
 	"description": "htmx-debugger - a debugging tool for htmx applications",
-	"author": "Phillip Beazley <phillip@beazley.org>",
+	"author": "NomadicDaddy",
 	"license": "MIT",
 	"main": "devtools.html",
 	"keywords": [
