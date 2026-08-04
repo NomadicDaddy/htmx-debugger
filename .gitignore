@@ -6,3 +6,6 @@ releases/
 # secret — an .env holds live credentials; never commit one
 .env
 .env.*
+
+# aidd metadata — local only, never published
+/.aidd/
