@@ -18,7 +18,9 @@
 		"css": "tailwindcss -i ./tailwind.css -o ./output.css --minify",
 		"format": "prettier --write .",
 		"lint": "eslint .",
-		"build": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass \"./.build.ps1\""
+		"build": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass \"./.build.ps1\"",
+		"prepare": "(git config core.hooksPath .githooks && bun ./scripts/run-bash.ts .githooks/leak-guard-setup.sh) || true",
+		"check:leak-guard": "bun ./scripts/run-bash.ts scripts/check-leak-guard.sh"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
