@@ -2,3 +2,7 @@ dist/
 node_modules/
 reference/
 releases/
+
+# secret — an .env holds live credentials; never commit one
+.env
+.env.*
