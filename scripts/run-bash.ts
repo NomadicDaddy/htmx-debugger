@@ -35,12 +35,7 @@ function bashBesideGit(): string | undefined {
 
 function installedGitBash(): string | undefined {
 	const localPrograms = env['LOCALAPPDATA'];
-	const roots = [
-		env['ProgramFiles'],
-		env['ProgramW6432'],
-		env['ProgramFiles(x86)'],
-		localPrograms === undefined ? undefined : path.join(localPrograms, 'Programs'),
-	];
+	const roots = [env['ProgramFiles'], env['ProgramW6432'], env['ProgramFiles(x86)'], localPrograms === undefined ? undefined : path.join(localPrograms, 'Programs')];
 	return roots
 		.filter((root): root is string => root !== undefined)
 		.map((root) => path.join(root, 'Git', 'bin', 'bash.exe'))
@@ -54,9 +49,7 @@ function resolveBash(): string {
 	if (found !== undefined) return found;
 
 	console.error('run-bash: no Git Bash found on this machine.');
-	console.error(
-		'run-bash: install Git for Windows, or put a POSIX bash ahead of System32 on PATH.',
-	);
+	console.error('run-bash: install Git for Windows, or put a POSIX bash ahead of System32 on PATH.');
 	console.error('run-bash: the System32 bash.exe is the WSL launcher and is never used here.');
 	exit(1);
 }

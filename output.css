@@ -440,8 +440,14 @@
 	.collapse {
 		visibility: collapse;
 	}
+	.visible {
+		visibility: visible;
+	}
 	.fixed {
 		position: fixed;
+	}
+	.static {
+		position: static;
 	}
 	.container {
 		width: 100%;
@@ -708,6 +714,9 @@
 	}
 	.text-yellow-500 {
 		color: var(--color-yellow-500);
+	}
+	.lowercase {
+		text-transform: lowercase;
 	}
 	.shadow {
 		--tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, #0000001a), 0 1px 2px -1px var(--tw-shadow-color, #0000001a);
