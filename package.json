@@ -27,8 +27,8 @@
 		"@tailwindcss/cli": "^4.3.3",
 		"eslint": "^10.9.1",
 		"globals": "^17.8.0",
-		"prettier": "^3.9.6",
-		"prettier-plugin-tailwindcss": "^0.8.1",
+		"prettier": "^3.9.9",
+		"prettier-plugin-tailwindcss": "0.8.1",
 		"tailwindcss": "^4.3.3"
 	},
 	"peerDependencies": {
