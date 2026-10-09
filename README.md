@@ -12,7 +12,7 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
 - Support for htmx 2 and htmx 4 event names
 - Events grouped by target element, with repeats of the same event folded into one entry
 - A timestamp for every occurrence of each event
-- XHR details and parsed response headers for request events
+- XHR status details for request events
 - Events fired before the DevTools panel opens are kept (up to 250 per tab) and shown when it opens
 - Search to filter events by their content
 - One-click clear button to reset the debugger view
@@ -74,7 +74,7 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 - Timestamp
 - Target element details
 - Event-specific details
-- XHR information and response headers (for relevant events)
+- XHR status information (for relevant events)
 
 ### Using the Debugger Features
 
