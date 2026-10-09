@@ -10,15 +10,17 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
 
 - Real-time capture and display of htmx events
 - Support for htmx 2 and htmx 4 event names
-- Intelligent grouping of related events for easier analysis
-- Powerful search functionality to filter events
+- Events grouped by target element, with repeats of the same event folded into one entry
+- A timestamp for every occurrence of each event
+- XHR details and parsed response headers for request events
+- Events fired before the DevTools panel opens are kept (up to 250 per tab) and shown when it opens
+- Search to filter events by their content
 - One-click clear button to reset the debugger view
-- Flexible event filtering (All, Request, Response)
+- Event filtering (All, Requests, Responses)
 - Collapsible event details for a cleaner interface
-- Detailed timing information for request-response cycles
 - Live connection status indicator
 - Automatic periodic connection checks for improved stability
-- Robust error handling and reporting
+- Error handling that pauses capture after repeated failures instead of flooding the console
 
 ## Future
 
@@ -61,7 +63,7 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
 ### Opening the Debugger
 
 1. Navigate to a webpage that uses htmx.
-2. Open Chrome DevTools (Right-click > Inspect or press F12).
+2. Open DevTools (Right-click > Inspect or press F12).
 3. Look for the "htmx" tab in the DevTools panel. If you don't see it, click on the ">>" icon to find it in the list of additional tools.
 
 ### Debugging htmx Events
@@ -72,38 +74,39 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 - Timestamp
 - Target element details
 - Event-specific details
-- XHR information (for relevant events)
+- XHR information and response headers (for relevant events)
 
 ### Using the Debugger Features
 
 1. **Connection Status**: Check the connection status indicator in the panel header to ensure the debugger is properly connected.
 2. **Search**: Use the search bar at the top to filter events based on their content.
-3. **Clear**: Click the "Clear" button to reset the debugger and remove all captured events.
-4. **Event Filtering**: Use the filter buttons to show all events, only requests, or only responses.
-5. **Expand/Collapse**: Click on an event header to expand or collapse its details.
-6. **Timing Information**: For grouped events, the total duration is displayed at the bottom of the group.
+3. **Clear**: Click the "Clear Events" button to reset the debugger and remove all captured events.
+4. **Event Filtering**: Use the All, Requests and Responses buttons to show all events, only request events, or only response events.
+5. **Expand/Collapse**: Click on a group or event header to expand or collapse its details.
+6. **Repeated Events**: When the same event fires again on the same element, its timestamp is added to the existing entry instead of a new entry.
 
 ## Troubleshooting
 
 - If you don't see any events in the debugger, ensure that the webpage you're debugging is actually using htmx.
 - If the htmx tab doesn't appear in DevTools, try reloading the page or reopening DevTools.
 - Check the browser console for any error messages related to the extension.
-- If the connection status shows "Disconnected", try reloading the page.
-- If problems persist, try disabling and re-enabling the extension, reloading the webpage, or restarting Chrome.
+- If the connection status shows "Disconnected", try reloading the page. If it stays disconnected, close and reopen DevTools.
+- If problems persist, try disabling and re-enabling the extension, reloading the webpage, or restarting the browser.
 
 ## Development
 
 ### Key File Structure
 
-- `background.js`: Background script for message handling and service worker setup
+- `background.js`: Background script (a service worker in Chrome) that relays events from content scripts to the panel and holds them until the panel opens
 - `content.js`: Content script for capturing htmx events and communication with background script
-- `devtools.html`: DevTools panel HTML
-- `devtools.js`: DevTools panel functionality
-- `manifest.json`: Extension configuration, permission or configuration changes
+- `devtools.html`: DevTools page that loads `devtools.js`
+- `devtools.js`: Registers the "htmx" DevTools panel
+- `manifest.json`: Chrome extension manifest (Manifest V3), including permissions
+- `manifest-firefox.json`: Firefox extension manifest (Manifest V2), used for the Firefox build
 - `panel.html`: Panel HTML for displaying captured events and debugger controls
 - `panel.js`: Panel functionality for handling event display and debugger features
 
-There are many other build/development-related files in addtion to those listed above. If you're contributing or modifying for your own purposes you should recgonize these.
+There are many other build/development-related files in addition to those listed above. If you're contributing or modifying for your own purposes you should recognize these. `bun run build` (PowerShell 7) lints, builds the CSS, formats, and writes the Chrome and Firefox zips to `releases/`.
 
 ## Privacy Policy
 
@@ -111,11 +114,13 @@ htmx-debugger is committed to protecting user privacy and does not collect or us
 
 ### Permissions and Their Justifications
 
-1. **alarms**: The alarms permission is used to schedule periodic connection checks, ensuring the debugger maintains a stable connection to the webpage. This improves the reliability of the debugging process.
+The Chrome build requests one API permission. The Firefox build (Manifest V2) also declares `activeTab`.
+
+1. **alarms**: The alarms permission schedules the background script's periodic housekeeping: a keep-alive ping every minute, an hourly reset of its message counter, and a log of its message count and queue size every five minutes. The connection checks between the page, the background script and the panel use ordinary timers.
 
 ### Single Purpose Description
 
-The single purpose of htmx-debugger is to provide a comprehensive debugging tool for web developers working with htmx-powered applications. It captures, displays, and analyzes htmx events in real-time, offering insights into the behavior and performance of htmx interactions within web pages.
+The single purpose of htmx-debugger is to provide a comprehensive debugging tool for web developers working with htmx-powered applications. It captures, displays, and analyzes htmx events in real-time, offering insights into the behavior of htmx interactions within web pages.
 
 ### Data Usage Compliance
 
@@ -124,7 +129,7 @@ htmx-debugger complies with both the Chrome Web Store Developer Program Policies
 - Does not collect any personal user data
 - Does not transmit any captured debugging information outside of the user's browser
 - Only processes information necessary for its core debugging functionality
-- Stores data locally and solely for the purpose of improving the user's debugging experience
+- Does not store captured events: they are held only in the extension's memory (in the background script until the DevTools panel opens, then in the panel) and are never written to storage
 
 By using htmx-debugger, users can be assured that their privacy is respected and that the extension operates within the bounds of its stated purpose as a development tool for htmx applications.
 
