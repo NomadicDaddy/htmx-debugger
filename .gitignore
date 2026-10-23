@@ -9,3 +9,6 @@ releases/
 
 # aidd metadata — local only, never published
 /.aidd/
+
+# workspace instructions copied into the repo root — the fleet's, not this project's; never published
+/AGENTS.md
