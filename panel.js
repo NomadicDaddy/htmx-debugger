@@ -60,10 +60,13 @@ function watchForHeartbeat() {
 function scheduleReconnect() {
 	if (reconnectScheduled) return;
 
+	// The five quick attempts are bounded; after them the 30-second heartbeat check (verifyConnection)
+	// and a page navigation still call initializePanel, which reconnects on its own, so a panel whose
+	// worker comes back later recovers without reopening DevTools (Roger, review of 8887feb).
 	if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
 		if (!reconnectExhaustedWarned) {
 			reconnectExhaustedWarned = true;
-			console.warn('Max reconnect attempts reached. Staying disconnected until DevTools is reopened.');
+			console.warn('Quick reconnect attempts used up. Retrying with each 30-second heartbeat check.');
 		}
 		return;
 	}
