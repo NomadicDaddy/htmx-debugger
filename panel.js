@@ -1,8 +1,83 @@
 console.log('Panel script loaded. Tab ID:', chrome.devtools.inspectedWindow.tabId);
 
-let backgroundPageConnection = chrome.runtime.connect({
-	name: 'panel',
-});
+let backgroundPageConnection = null;
+let reconnectAttempts = 0;
+let reconnectScheduled = false;
+let reconnectExhaustedWarned = false;
+const MAX_RECONNECT_ATTEMPTS = 5;
+const RECONNECT_BASE_DELAY = 1000;
+const RECONNECT_MAX_DELAY = 16000;
+// A live port carries a HEARTBEAT every 5 seconds, so 16 seconds covers three missed
+// heartbeats plus a delay in the background script's own scheduling.
+const RECONNECT_PORT_TIMEOUT = 16000;
+let portTimeoutTimer = null;
+
+function handlePortDisconnect() {
+	backgroundPageConnection = null;
+	console.log('Background port disconnected. Scheduling reconnect...');
+	updateConnectionStatus(false);
+	scheduleReconnect();
+}
+
+function connectToBackground() {
+	if (backgroundPageConnection) {
+		// A port being replaced must not fire this handler again once its replacement is in
+		// place, so its listeners come off before the reference is dropped.
+		backgroundPageConnection.onMessage.removeListener(handlePanelMessage);
+		backgroundPageConnection.onDisconnect.removeListener(handlePortDisconnect);
+		// Close it too, so a silent port replaced after a heartbeat timeout doesn't stay open
+		// beside its replacement. A port whose worker is already gone may throw here.
+		try {
+			backgroundPageConnection.disconnect();
+		} catch (error) {
+			console.log('Replaced port was already closed:', error);
+		}
+	}
+	backgroundPageConnection = chrome.runtime.connect({
+		name: 'panel',
+	});
+	backgroundPageConnection.onMessage.addListener(handlePanelMessage);
+	backgroundPageConnection.onDisconnect.addListener(handlePortDisconnect);
+	watchForHeartbeat();
+	return backgroundPageConnection;
+}
+
+// The service worker may be stopped or replaced between messages, and a port to a dead
+// worker delivers neither messages nor a disconnect. A fresh port that stays silent past
+// RECONNECT_PORT_TIMEOUT is treated as dead and re-created.
+function watchForHeartbeat() {
+	if (portTimeoutTimer) {
+		clearTimeout(portTimeoutTimer);
+	}
+	portTimeoutTimer = setTimeout(() => {
+		portTimeoutTimer = null;
+		if (!backgroundPageConnection) return;
+		console.log('No heartbeat from the background script. Re-creating the port...');
+		scheduleReconnect();
+	}, RECONNECT_PORT_TIMEOUT);
+}
+
+function scheduleReconnect() {
+	if (reconnectScheduled) return;
+
+	if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+		if (!reconnectExhaustedWarned) {
+			reconnectExhaustedWarned = true;
+			console.warn('Max reconnect attempts reached. Staying disconnected until DevTools is reopened.');
+		}
+		return;
+	}
+
+	const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, reconnectAttempts), RECONNECT_MAX_DELAY);
+	reconnectAttempts++;
+	reconnectScheduled = true;
+	console.log(`Reconnecting to the background script in ${delay} ms (attempt ${reconnectAttempts} of ${MAX_RECONNECT_ATTEMPTS})`);
+	setTimeout(() => {
+		reconnectScheduled = false;
+		connectToBackground();
+		initializePanel();
+	}, delay);
+}
 
 let eventGroups = {};
 
@@ -18,10 +93,13 @@ function checkHeartbeat() {
 	}
 }
 
-backgroundPageConnection.onMessage.addListener(function (message) {
+function handlePanelMessage(message) {
 	console.log('Panel received message:', message);
 	if (message.type === 'HEARTBEAT') {
 		lastHeartbeatTime = Date.now();
+		reconnectAttempts = 0;
+		reconnectExhaustedWarned = false;
+		watchForHeartbeat();
 		updateConnectionStatus(true);
 	} else if (message.type === 'HTMX_DEBUG_INFO' || message.type === 'HTMX_EVENT' || message.type === 'HTMX_EVENT_FOR_PANEL') {
 		console.log('Received htmx event:', message.data);
@@ -47,13 +125,26 @@ backgroundPageConnection.onMessage.addListener(function (message) {
 	} else {
 		console.warn('Received unknown message type:', message);
 	}
-});
+}
 
 function initializePanel() {
-	backgroundPageConnection.postMessage({
-		name: 'init',
-		tabId: chrome.devtools.inspectedWindow.tabId,
-	});
+	if (!backgroundPageConnection) {
+		// initializePanel is called on load, on navigation and after a heartbeat timeout;
+		// with no port there is nothing to post on, so reconnect first.
+		connectToBackground();
+	}
+	try {
+		backgroundPageConnection.postMessage({
+			name: 'init',
+			tabId: chrome.devtools.inspectedWindow.tabId,
+		});
+	} catch (error) {
+		// A port whose service worker died can throw on post; the 16-second heartbeat
+		// watch re-creates it rather than letting the panel go dark.
+		console.error('Failed to post init on the background port:', error);
+		scheduleReconnect();
+		return;
+	}
 	console.log('Panel initialized for tab:', chrome.devtools.inspectedWindow.tabId);
 	lastHeartbeatTime = Date.now(); // Reset heartbeat time on initialization
 }
@@ -309,17 +400,6 @@ function addDebugMessage(message, className = 'text-gray-500') {
 	debugInfo.appendChild(messageElement);
 }
 
-function sendTestMessage() {
-	const testMessage = {
-		name: 'test',
-		tabId: chrome.devtools.inspectedWindow.tabId,
-		data: 'Test message from panel',
-	};
-	backgroundPageConnection.postMessage(testMessage);
-	// addDebugMessage('Test message sent to background script', 'text-green-500');
-	console.log('Test message sent:', testMessage);
-}
-
 function updateConnectionStatus(status) {
 	const statusContainer = document.getElementById('connection-status-container');
 	if (statusContainer) {
@@ -331,8 +411,9 @@ function updateConnectionStatus(status) {
 	}
 }
 
+// The background script already signals liveness with a HEARTBEAT every 5 seconds; the
+// periodic 'test' port message it never answered is gone, so this checks the heartbeat only.
 function verifyConnection() {
-	sendTestMessage();
 	checkHeartbeat();
 }
 

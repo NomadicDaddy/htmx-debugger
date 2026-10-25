@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The panel reconnects by itself when the extension's service worker stops. It used to show
+  Connected while nothing arrived, until DevTools was reopened. It now shows Disconnected, re-creates
+  its port with a bounded backoff (1 to 16 seconds, five attempts), and shows Connected again once
+  the worker answers. A port that goes silent for 16 seconds is replaced the same way, and the old
+  one is closed.
+- The panel no longer sends a periodic `test` message that the background script never answered.
+
 ## [1.2.1] - 2026-07-30
 
 ### Fixed
