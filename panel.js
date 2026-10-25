@@ -60,13 +60,14 @@ function watchForHeartbeat() {
 function scheduleReconnect() {
 	if (reconnectScheduled) return;
 
-	// The five quick attempts are bounded; after them the 30-second heartbeat check (verifyConnection)
-	// and a page navigation still call initializePanel, which reconnects on its own, so a panel whose
-	// worker comes back later recovers without reopening DevTools (Roger, review of 8887feb).
+	// The five quick attempts are bounded. After them, checkHeartbeat (polled every 30 s, acting once
+	// the heartbeat is more than 60 s stale, so about every 90 s) replaces the port and re-sends
+	// init, and a page navigation re-sends init too, so a panel whose worker comes back later
+	// recovers without reopening DevTools (Roger and Morticia, reviews of 8887feb and f75f83d).
 	if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
 		if (!reconnectExhaustedWarned) {
 			reconnectExhaustedWarned = true;
-			console.warn('Quick reconnect attempts used up. Retrying with each 30-second heartbeat check.');
+			console.warn('Quick reconnect attempts used up. Retrying about every 90 seconds.');
 		}
 		return;
 	}
@@ -92,6 +93,9 @@ function checkHeartbeat() {
 	if (currentTime - lastHeartbeatTime > HEARTBEAT_TIMEOUT) {
 		console.log('Heartbeat timeout, attempting to reconnect...');
 		updateConnectionStatus(false);
+		// Replace the port even when one is still set: a silent port to a stopped worker never
+		// answers init, so re-posting on it would never recover (Morticia, review of f75f83d).
+		connectToBackground();
 		initializePanel();
 	}
 }
