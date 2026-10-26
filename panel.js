@@ -125,7 +125,10 @@ function handlePanelMessage(message) {
 		updateConnectionStatus(true);
 	} else if (message.type === 'ERROR') {
 		console.error('Received error message:', message.error);
-		addDebugMessage(`Error: ${message.error}`, 'text-red-500');
+		// Content-script errors are labelled by source; a missing source means the error came
+		// from the background script itself.
+		const source = message.source === 'content-script' ? ' [content script]' : ' [background]';
+		addDebugMessage(`Error${source}: ${message.error}`, 'text-red-500');
 	} else if (message.type === 'CONNECTION_TEST') {
 		console.log('Received CONNECTION_TEST message');
 		// No need to update UI for CONNECTION_TEST
@@ -446,14 +449,6 @@ chrome.devtools.network.onNavigated.addListener(function () {
 	addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-500');
 	eventGroups = {};
 	initializePanel();
-});
-
-// Error handling for runtime errors
-chrome.runtime.onMessage.addListener(function (message) {
-	if (message.type === 'ERROR') {
-		console.error('Runtime error:', message.error);
-		addDebugMessage(`Error: ${message.error}`, 'text-red-500');
-	}
 });
 
 // Add configurable option to suppress empty events

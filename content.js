@@ -186,7 +186,10 @@
 				}
 
 				// console.log('htmx Event:', eventInfo);
-				this.sendMessage(eventInfo);
+				this.sendMessage({
+					type: 'HTMX_EVENT',
+					data: eventInfo,
+				});
 			} catch (error) {
 				console.error('Error logging event:', error);
 				this.handleError(error);
@@ -292,7 +295,12 @@
 			return input.toString ? input.toString() : Object.prototype.toString.call(input);
 		},
 
-		sendMessage: function (data) {
+		// Every message carries its own top-level type. Captured events are 'HTMX_EVENT' (wrapped by
+		// logEvent, the only producer of captured events) and everything else — an error report, the
+		// test confirmation, a connection check — travels as its own distinct type. Wrapping them all
+		// as HTMX_EVENT turned them into captured events with no target and no detail, which the panel
+		// drops under SUPPRESS_EMPTY_EVENTS, so they never reached it.
+		sendMessage: function (message) {
 			if (this.isContextInvalidated) return;
 
 			if (!this.isConnected) {
@@ -307,43 +315,37 @@
 			}
 
 			try {
-				// console.log('Sending htmx debug info:', JSON.stringify(data, null, 2));
-				chrome.runtime.sendMessage(
-					{
-						type: 'HTMX_EVENT',
-						data: data,
-					},
-					() => {
-						let runtimeError;
-						try {
-							runtimeError = chrome.runtime.lastError;
-						} catch (error) {
-							this.handleError(error);
-							return;
-						}
-
-						if (!runtimeError) {
-							// console.log('Message sent successfully:', response);
-							this.reconnectAttempts = 0; // Reset reconnect attempts on successful message
-							return;
-						}
-
-						if (this.isContextInvalidationError(runtimeError)) {
-							this.handleExtensionInvalidated();
-							return;
-						}
-
-						if (this.isCloneError(runtimeError)) {
-							this.reportCloneFailure(runtimeError);
-							return;
-						}
-
-						console.error('Error sending message:', runtimeError);
-						this.handleError(new Error(runtimeError.message));
-						this.isConnected = false;
-						this.attemptReconnection();
+				// console.log('Sending htmx debug info:', JSON.stringify(message, null, 2));
+				chrome.runtime.sendMessage(message, () => {
+					let runtimeError;
+					try {
+						runtimeError = chrome.runtime.lastError;
+					} catch (error) {
+						this.handleError(error);
+						return;
 					}
-				);
+
+					if (!runtimeError) {
+						// console.log('Message sent successfully:', response);
+						this.reconnectAttempts = 0; // Reset reconnect attempts on successful message
+						return;
+					}
+
+					if (this.isContextInvalidationError(runtimeError)) {
+						this.handleExtensionInvalidated();
+						return;
+					}
+
+					if (this.isCloneError(runtimeError)) {
+						this.reportCloneFailure(runtimeError);
+						return;
+					}
+
+					console.error('Error sending message:', runtimeError);
+					this.handleError(new Error(runtimeError.message));
+					this.isConnected = false;
+					this.attemptReconnection();
+				});
 			} catch (error) {
 				if (this.isContextInvalidationError(error)) {
 					this.handleExtensionInvalidated();
@@ -368,6 +370,8 @@
 					if (message.type === 'TEST') {
 						console.log('Received test message:', message.data);
 						sendResponse({ status: 'Test message received by content script' });
+						// A confirmation, not a captured event: it travels as its own type so the
+						// panel shows it rather than dropping it as an empty event.
 						this.sendMessage({
 							type: 'TEST_CONFIRMATION',
 							data: 'Content script received test message',
@@ -416,8 +420,11 @@
 
 			this.sendMessage({
 				type: 'ERROR',
-				error: error.message,
-				stack: error.stack,
+				// The panel labels the line by source; background.js's own errors report
+				// without this field.
+				source: 'content-script',
+				error: typeof error === 'string' ? error : error.message,
+				stack: typeof error === 'string' ? undefined : error.stack,
 			});
 		},
 
