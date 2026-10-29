@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The development tooling now declares Node 26 (`engines.node` is `>=26.0.0 <27.0.0`), the current
+  release line, instead of Node 24. The extension itself runs in the browser and is unaffected.
+
 ### Fixed
 
 - The panel reconnects by itself when the extension's service worker stops. It used to show
