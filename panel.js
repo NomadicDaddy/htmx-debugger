@@ -84,6 +84,11 @@ function scheduleReconnect() {
 }
 
 let eventGroups = {};
+let activeFilter = 'ALL';
+const FILTER_EVENT_TYPES = {
+	REQUEST: ['htmx:beforeRequest', 'htmx:before:request', 'htmx:beforeSend', 'htmx:before:send', 'htmx:xhr:loadstart'],
+	RESPONSE: ['htmx:afterRequest', 'htmx:after:request', 'htmx:before:response', 'htmx:xhr:loadend', 'htmx:load', 'htmx:xhr:load'],
+};
 
 let lastHeartbeatTime = Date.now();
 const HEARTBEAT_TIMEOUT = 60000; // 60 seconds (twice the polling interval)
@@ -161,17 +166,42 @@ function initializePanel() {
 
 function updateDebugInfo() {
 	const debugInfo = document.getElementById('debug-info');
+	const expansion = new Map();
+	debugInfo.querySelectorAll('.event-group').forEach((group) => {
+		expansion.set(group.dataset.group, {
+			open: !group.querySelector('.events-container').classList.contains('hidden'),
+			entries: Array.from(group.querySelectorAll('.htmx-event'), (entry) => ({
+				open: !entry.querySelector('.event-content').classList.contains('hidden'),
+				fullDataOpen: !entry.querySelector('.event-content').lastElementChild.classList.contains('hidden'),
+			})),
+		});
+	});
 	debugInfo.innerHTML = '';
 
 	Object.entries(eventGroups).forEach(([groupName, events]) => {
 		const groupElement = createGroupElement(groupName, events);
+		const state = expansion.get(groupName);
+		if (state) {
+			groupElement.querySelector('.events-container').classList.toggle('hidden', !state.open);
+			groupElement.querySelector('.group-header').classList.toggle('collapsed', !state.open);
+			groupElement.querySelectorAll('.htmx-event').forEach((entry, index) => {
+				const entryState = state.entries[index];
+				if (!entryState) return;
+				entry.querySelector('.event-header').classList.toggle('collapsed', !entryState.open);
+				const content = entry.querySelector('.event-content');
+				content.classList.toggle('hidden', !entryState.open);
+				content.lastElementChild.classList.toggle('hidden', !entryState.fullDataOpen);
+			});
+		}
 		debugInfo.appendChild(groupElement);
 	});
+	filterDebugInfo();
 }
 
 function createGroupElement(groupName, events) {
 	const groupElement = document.createElement('div');
 	groupElement.className = 'event-group mb-4 border border-gray-200 rounded-lg overflow-hidden';
+	groupElement.dataset.group = groupName;
 
 	const groupHeader = document.createElement('h3');
 	groupHeader.textContent = `Group: ${groupName} (${events.length} events)`;
@@ -195,6 +225,7 @@ function createGroupElement(groupName, events) {
 function createEventElement(eventData) {
 	const eventElement = document.createElement('div');
 	eventElement.className = 'htmx-event border-t border-gray-200 mb-4';
+	eventElement.dataset.eventType = eventData.type;
 
 	const eventHeader = document.createElement('h4');
 	eventHeader.textContent = `${eventData.type || 'Unknown Event'} (${eventData.timestamps.join(', ')})`;
@@ -343,16 +374,7 @@ function toggleEvent(event) {
 	}
 }
 
-document.getElementById('search-input').addEventListener('input', function (e) {
-	const searchTerm = e.target.value.toLowerCase();
-	document.querySelectorAll('.htmx-event').forEach((event) => {
-		const eventContent = event.querySelector('.event-content').textContent.toLowerCase();
-		const isVisible = eventContent.includes(searchTerm);
-		event.style.display = isVisible ? 'block' : 'none';
-		const group = event.closest('.event-group');
-		group.style.display = group.querySelector('.htmx-event[style="display: block;"]') ? 'block' : 'none';
-	});
-});
+document.getElementById('search-input').addEventListener('input', () => filterDebugInfo());
 
 document.getElementById('clear-button').addEventListener('click', function () {
 	document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events...</p>';
@@ -367,37 +389,19 @@ document.querySelectorAll('.filter-button').forEach((button) => {
 		});
 		this.classList.remove('bg-gray-200', 'text-gray-700');
 		this.classList.add('active', 'bg-blue-500', 'text-white');
-		const filter = this.dataset.filter;
-		filterDebugInfo(filter);
+		activeFilter = this.dataset.filter;
+		filterDebugInfo();
 	});
 });
 
-function filterDebugInfo(filter) {
+function filterDebugInfo() {
+	const searchTerm = document.getElementById('search-input').value.toLowerCase();
 	document.querySelectorAll('.htmx-event').forEach((event) => {
-		const eventType = event.querySelector('.event-header').textContent;
-		let display = 'none';
-
-		if (filter === 'ALL') {
-			display = 'block';
-		} else if (
-			filter === 'REQUEST' &&
-			(eventType.includes('beforeRequest') || eventType.includes('before:request') || eventType.includes('beforeSend') || eventType.includes('xhr:loadstart'))
-		) {
-			display = 'block';
-		} else if (
-			filter === 'RESPONSE' &&
-			(eventType.includes('afterRequest') ||
-				eventType.includes('after:request') ||
-				eventType.includes('before:response') ||
-				eventType.includes('xhr:loadend') ||
-				eventType.includes('load'))
-		) {
-			display = 'block';
-		}
-
-		event.style.display = display;
-
-		const group = event.closest('.event-group');
+		const matchesFilter = activeFilter === 'ALL' || FILTER_EVENT_TYPES[activeFilter].includes(event.dataset.eventType);
+		const matchesSearch = event.querySelector('.event-content').textContent.toLowerCase().includes(searchTerm);
+		event.style.display = matchesFilter && matchesSearch ? 'block' : 'none';
+	});
+	document.querySelectorAll('.event-group').forEach((group) => {
 		group.style.display = group.querySelector('.htmx-event[style="display: block;"]') ? 'block' : 'none';
 	});
 }
