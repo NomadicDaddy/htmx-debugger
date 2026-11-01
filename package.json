@@ -25,9 +25,9 @@
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@tailwindcss/cli": "^4.3.3",
-		"eslint": "^10.9.1",
-		"globals": "^17.8.0",
-		"prettier": "^3.9.9",
+		"eslint": "^10.14.0",
+		"globals": "^17.13.0",
+		"prettier": "^3.9.10",
 		"prettier-plugin-tailwindcss": "0.8.1",
 		"tailwindcss": "^4.3.3"
 	},
