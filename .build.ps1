@@ -35,6 +35,8 @@ Copy-Item -Path '.\output.css' -Destination './dist/output.css' -Force -Verbose
 Copy-Item -Path '.\panel.html' -Destination './dist/panel.html' -Force -Verbose
 Copy-Item -Path '.\panel.js' -Destination './dist/panel.js' -Force -Verbose
 Copy-Item -Path '.\readme.md' -Destination './dist/readme.md' -Force -Verbose
+Copy-Item -Path '.\LICENSE' -Destination './dist/LICENSE' -Force -Verbose
+Copy-Item -Path '.\THIRD_PARTY_LICENSES.md' -Destination './dist/THIRD_PARTY_LICENSES.md' -Force -Verbose
 Copy-Item -Path '.\manifest.json' -Destination './dist/manifest.json' -Force -Verbose
 
 '# build firefox dist'

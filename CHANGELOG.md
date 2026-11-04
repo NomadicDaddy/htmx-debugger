@@ -15,6 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   release line, instead of Node 24. The extension itself runs in the browser and is unaffected.
 - Added shared Git hooks for staged secret checks and push guards. Development now requires Bun
   1.4.2; the packaged browser extension does not include the development tools.
+- Included the project license and the Tailwind CSS notice in both extension archives.
 
 ### Fixed
 
