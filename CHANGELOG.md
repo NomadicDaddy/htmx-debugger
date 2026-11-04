@@ -29,6 +29,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   way, and the old one is closed.
 - The panel no longer sends a periodic `test` message that the background script never answered.
 
+### Security
+
+- Updated the Tailwind build dependency `source-map-js` to 1.2.2, which fixes an indexed source-map denial of service in the development toolchain.
+
 ## [1.2.1] - 2026-07-30
 
 ### Fixed
