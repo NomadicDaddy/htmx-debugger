@@ -15,6 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   release line, instead of Node 24. The extension itself runs in the browser and is unaffected.
 - Added shared Git hooks for staged secret checks and push guards. Development now requires Bun
   1.4.2; the packaged browser extension does not include the development tools.
+- Refreshed ESLint, Prettier, Tailwind CSS, and their generated assets for the development build.
+  The extension author metadata and repository formatting rules now match the current project.
 - Included the project license and the Tailwind CSS notice in both extension archives.
 
 ### Fixed
@@ -31,10 +33,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   90 seconds, and on each page navigation. A port that goes silent for 16 seconds is replaced the same
   way, and the old one is closed.
 - The panel no longer sends a periodic `test` message that the background script never answered.
+- Search and request or response filters now preserve expanded event details when the list updates.
+  Content-script errors reach the panel with their source identified, and test confirmations keep
+  their own message type.
 
 ### Security
 
 - Updated the Tailwind build dependency `source-map-js` to 1.2.2, which fixes an indexed source-map denial of service in the development toolchain.
+- Hardened the shared staged-secret guard to recognize added key material beneath a committed
+  header, honor only exact published-token allowlist matches, and fail closed when private
+  patterns cannot be read. Release screenshot enforcement now uses an explicit declaration.
+
+### Documentation
+
+- Updated the README and context glossary to match the panel's event and response details,
+  reconnect behavior, and actual browser-extension scope.
 
 ### Release checks
 
