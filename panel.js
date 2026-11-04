@@ -87,7 +87,7 @@ let eventGroups = {};
 let activeFilter = 'ALL';
 const FILTER_EVENT_TYPES = {
 	REQUEST: ['htmx:beforeRequest', 'htmx:before:request', 'htmx:beforeSend', 'htmx:before:send', 'htmx:xhr:loadstart'],
-	RESPONSE: ['htmx:afterRequest', 'htmx:after:request', 'htmx:before:response', 'htmx:xhr:loadend', 'htmx:load', 'htmx:xhr:load'],
+	RESPONSE: ['htmx:afterRequest', 'htmx:after:request', 'htmx:before:response', 'htmx:response:error', 'htmx:xhr:loadend', 'htmx:load', 'htmx:xhr:load'],
 };
 
 let lastHeartbeatTime = Date.now();

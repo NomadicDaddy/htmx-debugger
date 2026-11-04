@@ -14,6 +14,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- htmx 4.0.1's `htmx:finally:swap` event is captured under its released name. Event details from
+  the page's JavaScript realm now survive serialization into the extension; Fetch response headers
+  and status appear as structured detail without consuming the body. HTTP error events appear in
+  the Responses filter.
 - The panel reconnects by itself when the extension's service worker stops. It used to show
   Connected while nothing arrived, until DevTools was reopened. It now shows Disconnected, re-creates
   its port quickly (five attempts, backing off from 1 to 16 seconds), and shows Connected again once

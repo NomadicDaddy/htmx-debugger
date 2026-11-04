@@ -20,8 +20,11 @@ _Avoid_: "request" for an event in general; only some events belong to a request
 **Captured event**
 : The plain object the content script builds from one htmx event and sends to the background
 script: `type`, an ISO `timestamp`, the **target info**, a sanitized `detail`, and, where the
-event carries an XHR, `xhr` (for `htmx:xhr:*` events) and parsed `responseHeaders`. It holds no
-DOM nodes, because extension messages must survive structured cloning.
+event carries an XHR, `xhr` (for `htmx:xhr:*` events) and parsed `responseHeaders`. htmx 4 Fetch
+responses in `detail.ctx` retain status and headers as plain data without reading the response
+body. Plain event details from the page's JavaScript realm are serialized across the content-script
+boundary. Captured events hold no DOM nodes, because extension messages must survive structured
+cloning.
 
 **Target info**
 : The serialized description of an event's target element: `id`, `tagName`, `className`, every

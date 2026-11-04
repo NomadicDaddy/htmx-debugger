@@ -218,6 +218,18 @@
 			if (inputType === 'function') {
 				return undefined;
 			}
+			if (Object.prototype.toString.call(input) === '[object Headers]') {
+				return Object.fromEntries(input.entries());
+			}
+			if (Object.prototype.toString.call(input) === '[object Response]') {
+				// htmx owns the body stream; inspect metadata without reading it.
+				return {
+					status: input.status,
+					statusText: input.statusText,
+					url: input.url,
+					headers: this.sanitizeDetail(input.headers, seen),
+				};
+			}
 
 			if (typeof Element !== 'undefined' && input instanceof Element) {
 				return this.getElementInfo(input);
@@ -273,7 +285,9 @@
 			}
 
 			const proto = Object.getPrototypeOf(input);
-			if (proto === Object.prototype || proto === null) {
+			// Page events cross into the content script's isolated world. Their plain
+			// Object.prototype belongs to another realm, so identity alone is insufficient.
+			if (proto === Object.prototype || proto === null || Object.getPrototypeOf(proto) === null) {
 				if (seen.has(input)) {
 					return '[Circular]';
 				}
@@ -606,6 +620,7 @@
 		'htmx:confirm',
 		'htmx:error',
 		'htmx:finally:request',
+		'htmx:finally:swap',
 		'htmx:historyCacheError',
 		'htmx:historyCacheHit',
 		'htmx:historyCacheMiss',
@@ -628,7 +643,6 @@
 		'htmx:sendError',
 		'htmx:scope',
 		'htmx:sseError',
-		'htmx:swap:finally',
 		'htmx:swapError',
 		'htmx:targetError',
 		'htmx:timeout',
