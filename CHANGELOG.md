@@ -13,6 +13,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The development tooling now declares Node 26 (`engines.node` is `>=26.0.0 <27.0.0`), the current
   release line, instead of Node 24. The extension itself runs in the browser and is unaffected.
+- Added shared Git hooks for staged secret checks and push guards. Development now requires Bun
+  1.4.2; the packaged browser extension does not include the development tools.
 
 ### Fixed
 
@@ -32,6 +34,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Security
 
 - Updated the Tailwind build dependency `source-map-js` to 1.2.2, which fixes an indexed source-map denial of service in the development toolchain.
+
+### Release checks
+
+- For this release, Phillip accepted the Moderate `minimatch@10.2.6` advisory in the development
+  toolchain (Room #34698). Neither extension archive contains `minimatch` or `node_modules`; a
+  compatible upstream fix remains pending.
+- Phillip accepted the missing current aidd audit reports for this release (Room #34698). This
+  release does not claim an audit pass.
 
 ## [1.2.1] - 2026-07-30
 

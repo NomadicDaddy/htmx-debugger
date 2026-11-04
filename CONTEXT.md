@@ -56,8 +56,10 @@ event itself.
 
 **Connection status**
 : The Connected or Disconnected label in the panel header. It turns Connected on each heartbeat the
-background script sends every 5 seconds. The panel checks every 30 seconds and turns Disconnected,
-then re-registers with the background script, when more than 60 seconds have passed without one.
+background script sends every 5 seconds. The panel replaces a port that stays silent for 16 seconds.
+It also checks every 30 seconds and turns Disconnected, then re-registers with the background script,
+when more than 60 seconds have passed without a heartbeat. Failed connections get five quick retries
+before the panel retries about every 90 seconds and after page navigation.
 
 **Circuit breaker**
 : The content script's pause. After 50 errors, or after 5 failed reconnection attempts, it stops
