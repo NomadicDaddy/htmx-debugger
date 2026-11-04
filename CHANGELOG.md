@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-11-04
+
 ### Changed
 
 - The development tooling now declares Node 26 (`engines.node` is `>=26.0.0 <27.0.0`), the current
