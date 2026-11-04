@@ -1,13 +1,19 @@
+$ErrorActionPreference = 'Stop'
+
 $v = (Get-Content -Path './package.json' -Raw | ConvertFrom-Json)
 "# building current version: $($v.version)"
 
 '# install dependencies'
 bun install --frozen-lockfile
+if ($LASTEXITCODE -ne 0) { throw 'bun install --frozen-lockfile failed' }
 
 '# build steps'
 bun run lint
+if ($LASTEXITCODE -ne 0) { throw 'bun run lint failed' }
 bun run css
+if ($LASTEXITCODE -ne 0) { throw 'bun run css failed' }
 bun run format
+if ($LASTEXITCODE -ne 0) { throw 'bun run format failed' }
 
 '# delete previous distribution files'
 if (Test-Path -LiteralPath './dist') {
