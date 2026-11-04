@@ -1,4 +1,4 @@
-# htmx-debugger v1.2.1 - 2026-07-30
+# htmx-debugger v1.2.2 - 2026-11-04
 
 ## Overview
 
@@ -135,6 +135,8 @@ By using htmx-debugger, users can be assured that their privacy is respected and
 
 ## Version History
 
+- v1.2.2 (2026-11-04): Captured the released htmx 4.0.1 final-swap event and Fetch response details,
+  improved response filtering and panel reconnection, and made the release build stop on failed steps
 - v1.2.1 (2026-07-30): Fixed the console flood on pages that boost forms, quieted the content
   script's per-page logging, and removed the htmx.process wrapper that never ran
 - v1.2.0 (2026-07-30): Added htmx 4 event support, replayed events captured before the DevTools
