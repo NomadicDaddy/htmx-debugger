@@ -56,6 +56,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   compatible upstream fix remains pending.
 - Phillip accepted the missing current aidd audit reports for this release (Room #34698). This
   release does not claim an audit pass.
+- Phillip accepted F1/F3/F4 as named Red release exceptions (Room #34920). The 1.2.2 Chrome
+  archive loaded as an enabled unpacked extension, and both browser archives passed content and
+  notice checks. The native DevTools panel was not exercised in Chrome or Firefox, its critical
+  journeys and required viewport screenshots remain unverified, and no post-change design sweep
+  was completed. These checks are still required for a later release.
 
 ## [1.2.1] - 2026-07-30
 
