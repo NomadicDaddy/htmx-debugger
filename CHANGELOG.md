@@ -47,7 +47,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Documentation
 
 - Updated the README and context glossary to match the panel's event and response details,
-  reconnect behavior, and actual browser-extension scope.
+  reconnect behavior, exact request and response filters, and actual browser-extension scope.
 
 ### Release checks
 

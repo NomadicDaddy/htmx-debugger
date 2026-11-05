@@ -50,9 +50,10 @@ one entry, and the entry header lists every timestamp it has seen.
 _Avoid_: "event" when the folded entry is meant; one entry can stand for many events.
 
 **Filter**
-: The All, Requests and Responses buttons. Requests and Responses match fixed substrings of an
-entry's header text (see `filterDebugInfo` in `panel.js`); they are not a classification of the
-event itself.
+: The All, Requests and Responses buttons. Requests and Responses match each entry's exact event
+type against `FILTER_EVENT_TYPES` in `panel.js`. The search box matches the entry's content without
+case sensitivity. An entry is visible only when both the selected filter and search text match;
+groups with no visible entries are hidden.
 
 **Connection status**
 : The Connected or Disconnected label in the panel header. It turns Connected on each heartbeat the
