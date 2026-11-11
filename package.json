@@ -24,12 +24,12 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@tailwindcss/cli": "4.3.4",
+		"@tailwindcss/cli": "4.3.5",
 		"eslint": "^10.14.0",
 		"globals": "17.14.0",
 		"prettier": "^3.9.10",
 		"prettier-plugin-tailwindcss": "0.8.1",
-		"tailwindcss": "4.3.4"
+		"tailwindcss": "4.3.5"
 	},
 	"peerDependencies": {
 		"htmx.org": "^2.0.11 || >=4.0.0-beta6 <5"
