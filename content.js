@@ -15,6 +15,11 @@
 	// #45680). Each key holds a list; more than one entry under a key is ambiguous and yields none.
 	const relayed = new Map();
 	const relayKey = (type, timeStamp) => `${type}|${timeStamp}`;
+	// The ordered outbox behind sendMessage, and its bounds.
+	const outbox = [];
+	const MAX_OUTBOX = 500;
+	const MAX_SEND_ATTEMPTS = 3;
+	const SEND_RETRY_DELAY_MS = 1000;
 	// A stable number per event element for this page, so the panel can tell two elements apart
 	// when their serialized info is identical (two id-less buttons, Roger #45787). Held weakly, so
 	// a removed element does not stay alive.
@@ -41,7 +46,9 @@
 		isConnected: false,
 		isContextInvalidated: false,
 		hasLoggedCloneFailure: false,
-		hasWarnedDisconnected: false,
+		hasWarnedOutboxFull: false,
+		isSending: false,
+		isReconnecting: false,
 		eventCounter: 0,
 		maxEvents: 1000, // Maximum number of events to log before resetting
 		lastResetTime: Date.now(),
@@ -49,9 +56,6 @@
 		maxErrors: 50, // Maximum number of errors before triggering circuit breaker
 		circuitBreakerTimeout: 60000, // 1 minute timeout for circuit breaker
 		isCircuitBroken: false,
-		reconnectAttempts: 0,
-		maxReconnectAttempts: 5,
-		reconnectDelay: 30000, // 30 seconds delay between reconnection attempts
 
 		init: async function () {
 			if (this.isContextInvalidated) return;
@@ -182,67 +186,83 @@
 		// test confirmation, a connection check — travels as its own distinct type. Wrapping them all
 		// as HTMX_EVENT turned them into captured events with no target and no detail, which the panel
 		// drops under SUPPRESS_EMPTY_EVENTS, so they never reached it.
+		// Messages go out through an ordered outbox, one in flight at a time. A send that fails
+		// transiently (the service worker stopped or restarting, a port closed before its
+		// response) stays at the head and is retried once the connection is confirmed, so it is
+		// neither lost nor overtaken: a request's before-request event can't arrive after its
+		// after-request event. The 1.3.0 native pass saw a whole request's events lost this way,
+		// because one failure set isConnected false and every later event was dropped.
 		sendMessage: function (message) {
 			if (this.isContextInvalidated) return;
+			outbox.push({ attempts: 0, message });
+			if (outbox.length > MAX_OUTBOX) {
+				outbox.shift();
+				if (!this.hasWarnedOutboxFull) {
+					this.hasWarnedOutboxFull = true;
+					console.warn('htmx-debugger: the background script is not keeping up; the oldest unsent events were dropped.');
+				}
+			}
+			this.pumpOutbox();
+		},
+
+		pumpOutbox: function () {
+			if (this.isContextInvalidated || this.isSending || outbox.length === 0) return;
 
 			if (!this.isConnected) {
-				// sendMessage runs once per htmx event, so this warns only on the first
-				// dropped event after a disconnect rather than on every one.
-				if (!this.hasWarnedDisconnected) {
-					this.hasWarnedDisconnected = true;
-					console.warn('htmx-debugger: not connected to the background script. Attempting to reconnect...');
-				}
-				this.verifyConnection();
+				if (this.isReconnecting) return;
+				this.isReconnecting = true;
+				this.verifyConnection().then((connected) => {
+					this.isReconnecting = false;
+					if (connected) this.pumpOutbox();
+				});
 				return;
 			}
 
-			try {
-				// console.log('Sending htmx debug info:', JSON.stringify(message, null, 2));
-				chrome.runtime.sendMessage(message, () => {
-					let runtimeError;
-					try {
-						runtimeError = chrome.runtime.lastError;
-					} catch (error) {
-						this.handleError(error);
-						return;
-					}
+			const entry = outbox[0];
+			entry.attempts++;
+			this.isSending = true;
 
-					if (!runtimeError) {
-						// console.log('Message sent successfully:', response);
-						this.reconnectAttempts = 0; // Reset reconnect attempts on successful message
-						return;
-					}
-
-					if (this.isContextInvalidationError(runtimeError)) {
-						this.handleExtensionInvalidated();
-						return;
-					}
-
-					if (this.isCloneError(runtimeError)) {
-						this.reportCloneFailure(runtimeError);
-						return;
-					}
-
-					console.error('Error sending message:', runtimeError);
-					this.handleError(new Error(runtimeError.message));
-					this.isConnected = false;
-					this.attemptReconnection();
-				});
-			} catch (error) {
+			const settle = (error) => {
+				this.isSending = false;
+				if (!error) {
+					outbox.shift();
+					this.pumpOutbox();
+					return;
+				}
 				if (this.isContextInvalidationError(error)) {
 					this.handleExtensionInvalidated();
 					return;
 				}
-
 				if (this.isCloneError(error)) {
+					// It would fail the same way again, so it is dropped (see reportCloneFailure).
+					outbox.shift();
 					this.reportCloneFailure(error);
+					this.pumpOutbox();
 					return;
 				}
-
-				console.error('Error sending message:', error);
-				this.handleError(error);
+				// Transient: keep it at the head, confirm the connection, then retry. Only a
+				// message that keeps failing is given up and reported.
+				if (entry.attempts >= MAX_SEND_ATTEMPTS) {
+					outbox.shift();
+					this.handleError(new Error(`Message dropped after ${entry.attempts} attempts: ${error.message || error}`));
+				}
 				this.isConnected = false;
-				this.attemptReconnection();
+				setTimeout(() => this.pumpOutbox(), SEND_RETRY_DELAY_MS);
+			};
+
+			try {
+				chrome.runtime.sendMessage(entry.message, () => {
+					let runtimeError;
+					try {
+						runtimeError = chrome.runtime.lastError;
+					} catch (error) {
+						settle(error);
+						return;
+					}
+					settle(runtimeError || null);
+				});
+			} catch (error) {
+				settle(error);
 			}
 		},
 
@@ -317,23 +337,6 @@
 			this.isConnected = false;
 		},
 
-		attemptReconnection: function () {
-			if (this.isContextInvalidated) return;
-
-			if (this.reconnectAttempts < this.maxReconnectAttempts) {
-				this.reconnectAttempts++;
-				console.log(`Reconnection attempt ${this.reconnectAttempts} of ${this.maxReconnectAttempts}`);
-				setTimeout(() => {
-					if (!this.isContextInvalidated) {
-						this.verifyConnection();
-					}
-				}, this.reconnectDelay);
-			} else {
-				console.error('Max reconnection attempts reached. Please reload the page.');
-				this.triggerCircuitBreaker();
-			}
-		},
-
 		triggerCircuitBreaker: function () {
 			if (!this.isCircuitBroken) {
 				console.warn('Circuit breaker triggered. Pausing htmx-debugger operations.');
@@ -344,7 +347,6 @@
 					console.log('Circuit breaker reset. Resuming htmx-debugger operations.');
 					this.isCircuitBroken = false;
 					this.errorCount = 0;
-					this.reconnectAttempts = 0;
 					this.verifyConnection();
 				}, this.circuitBreakerTimeout);
 			}
@@ -381,8 +383,6 @@
 										setTimeout(checkConnection, 1000);
 									} else {
 										this.isConnected = true;
-										this.reconnectAttempts = 0;
-										this.hasWarnedDisconnected = false;
 										resolve(true);
 									}
 								}
