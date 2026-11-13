@@ -7,6 +7,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Request and response details now reach the panel on real pages. htmx's own event detail holds
+  DOM nodes, the XHR or Fetch objects and functions, which cannot cross into the content script's
+  isolated world, so every htmx event arrived with no detail and the request path, verb, status and
+  headers never showed (measured on htmx 2.0.4 and 4.0.1 pages). A new page-world script,
+  `page-capture.js`, builds the same sanitized detail in the page and relays it to the content
+  script during the event's own dispatch. The capture helpers moved into `capture-core.js`, which
+  both scripts load. In Firefox the content script reads the page's detail through
+  `wrappedJSObject`; that path is not yet verified on a live page.
+
+### Changed
+
+- The Chrome build now requires Chrome 111 or later (was 88), the first version that can run a
+  content script in the page's world.
+
 ## [1.2.2] - 2026-11-04
 
 ### Changed

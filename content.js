@@ -1,17 +1,18 @@
 (function () {
-	/* global Element, XMLHttpRequest, Event */
+	/* global queueMicrotask */
 
-	// Unshadowable accessors for element properties, captured before any page script runs.
-	const elementAccessor = (name) => {
-		const descriptor = typeof Element !== 'undefined' && Object.getOwnPropertyDescriptor(Element.prototype, name);
-		return descriptor && descriptor.get
-			? descriptor.get
-			: function () {
-					return this[name];
-				};
-	};
-	const elementAttributes = elementAccessor('attributes');
-	const elementTagName = elementAccessor('tagName');
+	// capture-core.js runs first in this world and leaves its helpers on one global.
+	const core = globalThis.__htmxDebuggerCore;
+	delete globalThis.__htmxDebuggerCore;
+	if (!core) {
+		console.error('htmx-debugger: capture-core.js did not load before content.js.');
+		return;
+	}
+	const RELAY_EVENT = 'htmx-debugger:page-detail';
+	// Relayed payloads from page-capture.js, per event type, newest last. A page listener can
+	// dispatch another htmx event inside an htmx event's dispatch, so one slot is not enough.
+	const relayed = new Map();
+	const MAX_RELAYED_PER_TYPE = 8;
 
 	const htmxDebugger = {
 		isConnected: false,
@@ -80,69 +81,28 @@
 		},
 
 		getElementInfo: function (element) {
-			if (!element) return null;
-			try {
-				if (typeof Element === 'undefined' || !(element instanceof Element)) {
-					// document, window, and other non-element event targets
-					return { id: '', tagName: '', className: '', attributes: [] };
-				}
-
-				// Read through Element.prototype rather than off the element. A form whose
-				// controls are named `id`, `attributes`, or `getAttribute` shadows those
-				// properties with the control itself, which then leaks a DOM node into the
-				// message and makes chrome.runtime.sendMessage fail to clone it.
-				const attributes = Array.from(elementAttributes.call(element)).map((attr) => ({
-					name: attr.name,
-					value: attr.value,
-				}));
-
-				const hxAttributes = attributes.filter((attr) => attr.name.startsWith('hx-'));
-				const attributeValue = (name) => {
-					const attr = attributes.find((candidate) => candidate.name === name);
-					return attr ? attr.value : '';
-				};
-
-				return {
-					id: attributeValue('id'),
-					tagName: elementTagName.call(element),
-					// SVG elements expose className as a non-cloneable SVGAnimatedString
-					className: attributeValue('class'),
-					attributes: attributes,
-					hxAttributes: hxAttributes.length > 0 ? hxAttributes : undefined,
-				};
-			} catch (error) {
-				console.error('Error getting element info:', error);
-				return { error: 'Failed to get element info' };
-			}
+			return core.getElementInfo(element);
 		},
 
-		getXhrInfo: function (xhr) {
-			if (!xhr) return null;
-			try {
-				return {
-					url: xhr.url || 'N/A',
-					method: xhr.method || 'N/A',
-					status: xhr.status || 'N/A',
-					statusText: xhr.statusText || 'N/A',
-				};
-			} catch (error) {
-				console.error('Error getting XHR info:', error);
-				return { error: 'Failed to get XHR info' };
-			}
+		// What page-capture.js relayed for this event type during the current dispatch, if anything.
+		takeRelayed: function (type) {
+			const stack = relayed.get(type);
+			if (!stack || stack.length === 0) return null;
+			const payload = stack.pop();
+			if (stack.length === 0) relayed.delete(type);
+			return payload;
 		},
 
-		parseHeaders: function (headerStr) {
-			const headers = {};
-			if (!headerStr) {
-				return headers;
+		// Firefox gives content scripts an X-ray view of page objects instead of a clone, so the
+		// page's own detail is reachable through wrappedJSObject there. Chrome has no such path;
+		// it relies on page-capture.js. Not exercised by the 2026-11-13 probe (Chrome only).
+		pageDetail: function (event) {
+			try {
+				const unwrapped = event.wrappedJSObject;
+				return unwrapped && unwrapped.detail !== undefined ? unwrapped.detail : null;
+			} catch {
+				return null;
 			}
-			headerStr.split('\r\n').forEach((headerPair) => {
-				const index = headerPair.indexOf(': ');
-				if (index > 0) {
-					headers[headerPair.substring(0, index)] = headerPair.substring(index + 2);
-				}
-			});
-			return headers;
 		},
 
 		logEvent: function (event) {
@@ -164,28 +124,19 @@
 			this.eventCounter++;
 
 			try {
+				// The page's detail only reaches this world when it can be cloned, which htmx's own
+				// never can. Then the payload page-capture.js relayed for this event stands in
+				// (Chrome), or the page object read through Firefox's X-ray view.
+				const fromRelay = this.takeRelayed(event.type);
+				const own = event.detail ?? this.pageDetail(event);
+				const payload = own !== null && own !== undefined ? core.eventPayload(own, event.type) : (fromRelay ?? { detail: null });
 				const eventInfo = {
 					type: event.type,
 					timestamp: new Date().toISOString(),
 					target: this.getElementInfo(event.target),
-					detail: this.sanitizeDetail(event.detail),
+					...payload,
 				};
 
-				// console.log('htmx Event captured:', eventInfo);
-				// console.log('HX Attributes:', eventInfo.target.hxAttributes);
-
-				if (event.type.startsWith('htmx:xhr:') && event.detail && event.detail.xhr) {
-					eventInfo.xhr = this.getXhrInfo(event.detail.xhr);
-				}
-
-				if (event.detail && event.detail.xhr && typeof event.detail.xhr.getAllResponseHeaders === 'function') {
-					const rawHeaders = event.detail.xhr.getAllResponseHeaders();
-					if (rawHeaders) {
-						eventInfo.responseHeaders = this.parseHeaders(rawHeaders);
-					}
-				}
-
-				// console.log('htmx Event:', eventInfo);
 				this.sendMessage({
 					type: 'HTMX_EVENT',
 					data: eventInfo,
@@ -194,119 +145,6 @@
 				console.error('Error logging event:', error);
 				this.handleError(error);
 			}
-		},
-
-		sanitizeDetail: function (input, seen = new WeakSet()) {
-			if (input === null || input === undefined) {
-				return null;
-			}
-
-			const inputType = typeof input;
-			if (inputType === 'string' || inputType === 'number' || inputType === 'boolean') {
-				return input;
-			}
-			if (input instanceof Date) {
-				return input.toISOString();
-			}
-			if (inputType === 'bigint') {
-				return input.toString();
-			}
-			if (inputType === 'symbol') {
-				return input.toString();
-			}
-
-			if (inputType === 'function') {
-				return undefined;
-			}
-			if (Object.prototype.toString.call(input) === '[object Headers]') {
-				return Object.fromEntries(input.entries());
-			}
-			if (Object.prototype.toString.call(input) === '[object Response]') {
-				// htmx owns the body stream; inspect metadata without reading it.
-				return {
-					status: input.status,
-					statusText: input.statusText,
-					url: input.url,
-					headers: this.sanitizeDetail(input.headers, seen),
-				};
-			}
-
-			if (typeof Element !== 'undefined' && input instanceof Element) {
-				return this.getElementInfo(input);
-			}
-
-			if (typeof XMLHttpRequest !== 'undefined' && input instanceof XMLHttpRequest) {
-				return this.getXhrInfo(input);
-			}
-
-			if (typeof Event !== 'undefined' && input instanceof Event) {
-				return {
-					type: input.type,
-					timestamp: input.timeStamp,
-					target: this.getElementInfo(input.target),
-				};
-			}
-
-			if (input && input.constructor && input.constructor.name === 'ValidityState') {
-				const validityProps = [
-					'badInput',
-					'customError',
-					'patternMismatch',
-					'rangeOverflow',
-					'rangeUnderflow',
-					'stepMismatch',
-					'tooLong',
-					'tooShort',
-					'typeMismatch',
-					'valid',
-					'valueMissing',
-				];
-				return validityProps.reduce((acc, prop) => {
-					if (prop in input) {
-						acc[prop] = input[prop];
-					}
-					return acc;
-				}, {});
-			}
-
-			// Only containers are tracked for cycles, and only while they are on the current
-			// path — otherwise two sibling references to the same element (htmx routinely
-			// puts the same node on `elt` and `target`) report the second one as circular.
-			if (Array.isArray(input)) {
-				if (seen.has(input)) {
-					return '[Circular]';
-				}
-				seen.add(input);
-				try {
-					return input.map((item) => this.sanitizeDetail(item, seen)).filter((item) => item !== undefined);
-				} finally {
-					seen.delete(input);
-				}
-			}
-
-			const proto = Object.getPrototypeOf(input);
-			// Page events cross into the content script's isolated world. Their plain
-			// Object.prototype belongs to another realm, so identity alone is insufficient.
-			if (proto === Object.prototype || proto === null || Object.getPrototypeOf(proto) === null) {
-				if (seen.has(input)) {
-					return '[Circular]';
-				}
-				seen.add(input);
-				try {
-					const output = {};
-					Object.keys(input).forEach((key) => {
-						const value = this.sanitizeDetail(input[key], seen);
-						if (value !== undefined) {
-							output[key] = value;
-						}
-					});
-					return output;
-				} finally {
-					seen.delete(input);
-				}
-			}
-
-			return input.toString ? input.toString() : Object.prototype.toString.call(input);
 		},
 
 		// Every message carries its own top-level type. Captured events are 'HTMX_EVENT' (wrapped by
@@ -574,88 +412,29 @@
 		},
 	};
 
-	// At the top of the IIFE, after the htmxDebugger object definition
-	const htmxEvents = [
-		'htmx:abort',
-		'htmx:after:cleanup',
-		'htmx:after:history:push',
-		'htmx:after:history:replace',
-		'htmx:after:history:update',
-		'htmx:after:implicitInheritance',
-		'htmx:after:init',
-		'htmx:after:process',
-		'htmx:after:request',
-		'htmx:after:settle',
-		'htmx:after:swap',
-		'htmx:after:viewTransition',
-		'htmx:afterOnLoad',
-		'htmx:afterProcessNode',
-		'htmx:afterRequest',
-		'htmx:afterSettle',
-		'htmx:afterSwap',
-		'htmx:before:cleanup',
-		'htmx:before:history:restore',
-		'htmx:before:history:update',
-		'htmx:before:init',
-		'htmx:before:morph:attr',
-		'htmx:before:morph:node',
-		'htmx:before:on:init',
-		'htmx:before:process',
-		'htmx:before:request',
-		'htmx:before:response',
-		'htmx:before:settle',
-		'htmx:before:swap',
-		'htmx:before:viewTransition',
-		'htmx:beforeCleanupElement',
-		'htmx:beforeHistorySave',
-		'htmx:beforeHistoryUpdate',
-		'htmx:beforeOnLoad',
-		'htmx:beforeProcessNode',
-		'htmx:beforeRequest',
-		'htmx:beforeSend',
-		'htmx:beforeSwap',
-		'htmx:beforeTransition',
-		'htmx:config:request',
-		'htmx:configRequest',
-		'htmx:confirm',
-		'htmx:error',
-		'htmx:finally:request',
-		'htmx:finally:swap',
-		'htmx:historyCacheError',
-		'htmx:historyCacheHit',
-		'htmx:historyCacheMiss',
-		'htmx:historyCacheMissError',
-		'htmx:historyCacheMissLoad',
-		'htmx:historyCacheMissLoadError',
-		'htmx:historyRestore',
-		'htmx:load',
-		'htmx:noSSESourceError',
-		'htmx:oobAfterSwap',
-		'htmx:oobBeforeSwap',
-		'htmx:oobErrorNoTarget',
-		'htmx:onLoadError',
-		'htmx:prompt',
-		'htmx:pushedIntoHistory',
-		'htmx:replacedInHistory',
-		'htmx:response:error',
-		'htmx:responseError',
-		'htmx:sendAbort',
-		'htmx:sendError',
-		'htmx:scope',
-		'htmx:sseError',
-		'htmx:swapError',
-		'htmx:targetError',
-		'htmx:timeout',
-		'htmx:trigger',
-		'htmx:validateUrl',
-		'htmx:validation:failed',
-		'htmx:validation:halted',
-		'htmx:validation:validate',
-		'htmx:xhr:abort',
-		'htmx:xhr:loadend',
-		'htmx:xhr:loadstart',
-		'htmx:xhr:progress',
-	];
+	const htmxEvents = core.htmxEvents;
+
+	// page-capture.js relays each htmx event's payload just before the event reaches document.body.
+	// Accept only the expected shape, for an htmx event name this script listens for.
+	document.addEventListener(RELAY_EVENT, (event) => {
+		const relay = event.detail;
+		if (!relay || typeof relay.type !== 'string' || !htmxEvents.includes(relay.type)) return;
+		if (!relay.payload || typeof relay.payload !== 'object') return;
+		const stack = relayed.get(relay.type) ?? [];
+		stack.push(relay.payload);
+		if (stack.length > MAX_RELAYED_PER_TYPE) stack.shift();
+		relayed.set(relay.type, stack);
+		// Relay and log happen inside one synchronous dispatch. A payload still here once that
+		// dispatch's task ends belongs to an event that never reached document.body (one fired on
+		// document itself, say), and must not be handed to a later event of the same type.
+		queueMicrotask(() => {
+			const pending = relayed.get(relay.type);
+			const index = pending ? pending.indexOf(relay.payload) : -1;
+			if (index < 0) return;
+			pending.splice(index, 1);
+			if (pending.length === 0) relayed.delete(relay.type);
+		});
+	});
 
 	function initializeDebugger() {
 		try {

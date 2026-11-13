@@ -12,7 +12,10 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
 - Support for htmx 2 and htmx 4.0.1 event names
 - Events grouped by target element, with repeats of the same event folded into one entry
 - A timestamp for every occurrence of each event
-- Fetch response status and headers for htmx 4 events, and XHR details for htmx 2 events
+- Request and response details (htmx 4: request method and URL, Fetch response status and headers;
+  htmx 2: request verb and path, XHR status and response headers), verified on live pages in Chrome
+  111 and later. In Firefox they are read through a different mechanism that has not yet been
+  verified on a live page.
 - Events fired before the DevTools panel opens are kept (up to 250 per tab) and shown when it opens
 - Search to filter events by their content
 - One-click clear button to reset the debugger view
@@ -98,7 +101,9 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 ### Key File Structure
 
 - `background.js`: Background script (a service worker in Chrome) that relays events from content scripts to the panel and holds them until the panel opens
+- `capture-core.js`: Capture helpers (event list, target info, detail sanitizing) loaded by both content scripts
 - `content.js`: Content script for capturing htmx events and communication with background script
+- `page-capture.js`: Chrome-only content script in the page's own world that relays each htmx event's detail, which cannot cross into `content.js`'s isolated world
 - `devtools.html`: DevTools page that loads `devtools.js`
 - `devtools.js`: Registers the "htmx" DevTools panel
 - `manifest.json`: Chrome extension manifest (Manifest V3), including permissions

@@ -24,7 +24,9 @@ New-Item -ItemType Directory -Path './releases' -Force | Out-Null
 
 '# copy distribution files'
 Copy-Item -Path '.\background.js' -Destination './dist/background.js' -Force -Verbose
+Copy-Item -Path '.\capture-core.js' -Destination './dist/capture-core.js' -Force -Verbose
 Copy-Item -Path '.\content.js' -Destination './dist/content.js' -Force -Verbose
+Copy-Item -Path '.\page-capture.js' -Destination './dist/page-capture.js' -Force -Verbose
 Copy-Item -Path '.\devtools.html' -Destination './dist/devtools.html' -Force -Verbose
 Copy-Item -Path '.\devtools.js' -Destination './dist/devtools.js' -Force -Verbose
 Copy-Item -Path '.\htmx-debugger-logo-128.png' -Destination './dist/htmx-debugger-logo-128.png' -Force -Verbose

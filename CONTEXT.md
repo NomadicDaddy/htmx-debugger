@@ -10,8 +10,9 @@ This file is the domain glossary. The fuller blueprint (spec, assertions, struct
 ## Glossary
 
 **htmx event**
-: A DOM event whose name starts with `htmx:` and appears in the content script's `htmxEvents`
-list in `content.js`. The list holds both htmx 2 camel-case names (`htmx:beforeRequest`) and
+: A DOM event whose name starts with `htmx:` and appears in the `htmxEvents` list in
+`capture-core.js`, which both `content.js` and `page-capture.js` load. The list holds both htmx 2
+camel-case names (`htmx:beforeRequest`) and
 htmx 4 colon-separated names (`htmx:before:request`). An `htmx:` event outside the list is not
 captured, and the listeners sit on `document.body`, so an event that never reaches the body is
 not seen.
@@ -22,9 +23,17 @@ _Avoid_: "request" for an event in general; only some events belong to a request
 script: `type`, an ISO `timestamp`, the **target info**, a sanitized `detail`, and, where the
 event carries an XHR, `xhr` (for `htmx:xhr:*` events) and parsed `responseHeaders`. htmx 4 Fetch
 responses in `detail.ctx` retain status and headers as plain data without reading the response
-body. Plain event details from the page's JavaScript realm are serialized across the content-script
-boundary. Captured events hold no DOM nodes, because extension messages must survive structured
+body. Captured events hold no DOM nodes, because extension messages must survive structured
 cloning.
+
+**Page-world relay**
+: htmx's own event detail never reaches the content script's isolated world: it holds DOM nodes,
+the XHR or Fetch objects and functions, which cannot be cloned across, so it arrives as `null`
+(only plain details from page code cross). In Chrome, `page-capture.js` runs in the page's world
+(`"world": "MAIN"`), builds the same sanitized payload with `capture-core.js`, and relays it on
+the private `htmx-debugger:page-detail` event inside the htmx event's own dispatch; `content.js`
+uses it when its own `detail` is `null`. In Firefox, whose MV2 manifest has no page world,
+`content.js` reads the page's detail through `event.wrappedJSObject`.
 
 **Target info**
 : The serialized description of an event's target element: `id`, `tagName`, `className`, every
