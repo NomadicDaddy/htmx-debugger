@@ -21,8 +21,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   status and the response headers: from `requestConfig` and `pathInfo` on htmx 2, and from
   `ctx.request` and `ctx.response` on htmx 4. The panel used to drop the captured XHR summary and
   response headers, and the summary's `url` and `method` always read N/A because an
-  XMLHttpRequest has neither; those two fields are gone. An entry that folds repeats shows the
-  request of its latest occurrence.
+  XMLHttpRequest has neither; those two fields are gone. Different requests to the same element
+  (a GET and a POST that both update `#out`) keep separate entries; only true repeats fold, and a
+  folded entry's Request section and Full Event Data both describe its first occurrence.
 
 ### Changed
 
