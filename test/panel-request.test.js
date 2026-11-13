@@ -74,3 +74,32 @@ test('no N/A from xhr.url or xhr.method, and no request section for a non-reques
 	expect(requestSummary({ type: 'htmx:load', detail: { elt: { tagName: 'DIV' } } })).toBe(null);
 	expect(requestSummary({ type: 'htmx:load', detail: null })).toBe(null);
 });
+
+// Roger #45711: a GET and a POST afterRequest on the same target (#out) must stay separate entries,
+// each with its own Request section matching its own Full Event Data.
+test('different requests on one target keep separate, consistent entries', () => {
+	const context = loadPanel();
+	runInContext('updateDebugInfo = () => {}; captureElementSnapshot = () => null;', context);
+	const target = { tagName: 'DIV', id: 'out', className: '', attributes: [] };
+	const afterRequest = (verb, path, at) => ({
+		type: 'htmx:afterRequest',
+		timestamp: at,
+		target,
+		detail: { requestConfig: { verb, path }, xhr: { status: 200, statusText: 'OK' } },
+		responseHeaders: { 'x-path': path },
+	});
+	context.handleHtmxEvent(afterRequest('get', '/fragment/get?x=1', 't1'));
+	context.handleHtmxEvent(afterRequest('post', '/fragment/post', 't2'));
+	context.handleHtmxEvent(afterRequest('post', '/fragment/post', 't3'));
+	const entries = runInContext('eventGroups', context).out;
+	expect(entries).toHaveLength(2);
+	const [get, post] = entries;
+	expect(get.request.verb).toBe('GET');
+	expect(get.request.path).toBe('/fragment/get?x=1');
+	expect(get.detail.requestConfig.path).toBe('/fragment/get?x=1');
+	expect(get.responseHeaders['x-path']).toBe('/fragment/get?x=1');
+	expect(get.timestamps).toEqual(['t1']);
+	expect(post.request.path).toBe('/fragment/post');
+	expect(post.detail.requestConfig.path).toBe('/fragment/post');
+	expect(post.timestamps).toEqual(['t2', 't3']);
+});

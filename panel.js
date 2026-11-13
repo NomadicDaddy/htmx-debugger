@@ -499,16 +499,21 @@ function handleHtmxEvent(event) {
 		eventGroups[groupName] = [];
 	}
 
-	// Check if an event with the same type and target already exists
-	let existingEvent = eventGroups[groupName].find((e) => e.type === normalizedEvent.type && JSON.stringify(e.target) === JSON.stringify(normalizedEvent.target));
+	// Repeats of the same event on the same target fold into one entry. For a request event the
+	// request (verb and path) is part of that identity: a GET and a POST that both update #out are
+	// different requests and keep separate entries, so each one's details stay inspectable, and a
+	// folded entry's Request section and Full Event Data both describe its first occurrence (Roger
+	// #45711).
+	const requestKey = (entry) => (entry.request ? `${entry.request.verb ?? ''} ${entry.request.path ?? ''}` : '');
+	let existingEvent = eventGroups[groupName].find(
+		(e) => e.type === normalizedEvent.type && JSON.stringify(e.target) === JSON.stringify(normalizedEvent.target) && requestKey(e) === requestKey(normalizedEvent)
+	);
 
 	if (existingEvent) {
 		// If it exists, add the new timestamp to the existing event
 		existingEvent.timestamps.push(eventTimestamp);
 		// Update the afterSnapshot
 		existingEvent.afterSnapshot = captureElementSnapshot(event.target);
-		// A folded entry shows the request of its latest occurrence.
-		if (normalizedEvent.request) existingEvent.request = normalizedEvent.request;
 	} else {
 		// Otherwise, add the new event to the group
 		eventGroups[groupName].push(normalizedEvent);
