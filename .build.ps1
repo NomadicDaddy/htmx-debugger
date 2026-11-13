@@ -37,6 +37,7 @@ Copy-Item -Path '.\htmx-debugger-logo-32.png' -Destination './dist/htmx-debugger
 Copy-Item -Path '.\htmx-debugger-logo-48.png' -Destination './dist/htmx-debugger-logo-48.png' -Force -Verbose
 Copy-Item -Path '.\output.css' -Destination './dist/output.css' -Force -Verbose
 Copy-Item -Path '.\panel.html' -Destination './dist/panel.html' -Force -Verbose
+Copy-Item -Path '.\panel-a11y.js' -Destination './dist/panel-a11y.js' -Force -Verbose
 Copy-Item -Path '.\panel.js' -Destination './dist/panel.js' -Force -Verbose
 Copy-Item -Path '.\readme.md' -Destination './dist/readme.md' -Force -Verbose
 Copy-Item -Path '.\LICENSE' -Destination './dist/LICENSE' -Force -Verbose

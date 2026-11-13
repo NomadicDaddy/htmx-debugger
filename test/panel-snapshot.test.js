@@ -6,6 +6,7 @@ import { createContext, runInContext } from 'node:vm';
 // devtools-event-panel criteria 15-17 and htmx-event-capture 19: the snapshot shows bounded markup, a
 // swap shows its Before and After, and a target that failed to serialize still reaches the panel.
 const coreSource = readFileSync(new URL('../capture-core.js', import.meta.url), 'utf8');
+const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 class TestElement {
@@ -47,6 +48,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
+	runInContext(a11ySource, context);
 	runInContext(panelSource, context);
 	runInContext('updateDebugInfo = () => {};', context);
 	return context;

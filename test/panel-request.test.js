@@ -6,6 +6,7 @@ import { createContext, runInContext } from 'node:vm';
 // devtools-event-panel criteria 12-14: the panel reads a request's verb, path, status
 // and response headers from where htmx puts them. The event shapes below are the ones the 11-13
 // live probe captured (D:/applications/htmx-debugger/.aidd/reports/detail-probe/).
+const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 function loadPanel() {
@@ -26,6 +27,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
+	runInContext(a11ySource, context);
 	runInContext(panelSource, context);
 	return context;
 }

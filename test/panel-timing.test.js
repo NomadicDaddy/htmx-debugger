@@ -5,6 +5,7 @@ import { createContext, runInContext } from 'node:vm';
 
 // devtools-event-panel criterion 18 and htmx-event-capture 20: each completed request shows its duration,
 // from its before-request to its after-request event on the same element, verb and path.
+const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 function loadPanel() {
@@ -21,6 +22,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
+	runInContext(a11ySource, context);
 	runInContext(panelSource, context);
 	runInContext('updateDebugInfo = () => {};', context);
 	return context;

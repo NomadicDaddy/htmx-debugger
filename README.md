@@ -21,7 +21,8 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
 - The markup of each event's element, and for a swap the target's markup before and after it
 - Events fired before the DevTools panel opens are kept (up to 250 per tab) and shown when it opens
 - Search to filter events by their content
-- One-click clear button to reset the debugger view
+- A clear button that asks for a second press before it discards the captured events
+- Usable from the keyboard, with states and diagnostics announced to screen readers
 - Event filtering (All, Requests, Responses)
 - Collapsible event details for a cleaner interface
 - Live connection status indicator
@@ -90,9 +91,9 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 
 1. **Connection Status**: Check the connection status indicator in the panel header to ensure the debugger is properly connected.
 2. **Search**: Use the search bar at the top to filter events based on their content.
-3. **Clear**: Click the "Clear Events" button to reset the debugger and remove all captured events.
+3. **Clear**: Press "Clear Events", then press it again within 5 seconds to remove all captured events. Captures aren't saved anywhere, so the first press only asks; waiting, or pressing Escape, keeps them.
 4. **Event Filtering**: Use the All, Requests and Responses buttons to show all events, only request events, or only response events.
-5. **Expand/Collapse**: Click on a group or event header to expand or collapse its details.
+5. **Expand/Collapse**: Click a group or event header, or Tab to it and press Enter or Space, to expand or collapse its details. Full Event Data opens the same way.
 6. **Repeated Events**: When the same event fires again on the same element with the same request, the same duration and the same snapshot, its timestamp is added to the existing entry. Anything that differs, such as a different request or a swap that changed the target, gets its own entry.
 
 ## Troubleshooting
@@ -116,9 +117,10 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 - `manifest.json`: Chrome extension manifest (Manifest V3), including permissions
 - `manifest-firefox.json`: Firefox extension manifest (Manifest V2), used for the Firefox build
 - `panel.html`: Panel HTML for displaying captured events and debugger controls
+- `panel-a11y.js`: The panel's keyboard disclosures, screen-reader announcer and two-step Clear, loaded before `panel.js`
 - `panel.js`: Panel functionality for handling event display and debugger features
 
-There are many other build/development-related files in addition to those listed above. If you're contributing or modifying for your own purposes you should recognize these. `bun run build` (PowerShell 7) lints, builds the CSS, formats, and writes the Chrome and Firefox zips to `releases/`.
+There are many other build/development-related files in addition to those listed above. If you're contributing or modifying for your own purposes you should recognize these. `bun run test` runs the regression tests in `test/`. `bun run build` (PowerShell 7) lints, runs those tests, builds the CSS, formats, and writes the Chrome and Firefox zips to `releases/`; a failing test stops it before anything is written.
 
 ## Privacy Policy
 

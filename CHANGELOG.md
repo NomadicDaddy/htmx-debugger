@@ -60,6 +60,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   request with only its first event. Headers are now copied in a way that works through the
   wrapper, and a Headers object that can't be read at all shows as `[Headers]` instead of losing
   the event.
+- The panel works from the keyboard. Groups, entries and Full Event Data were headings you could
+  only click; each is now a button inside its heading, so Tab reaches it and Enter or Space opens
+  and closes it, and it reports whether it's open to assistive technology. Focus stays on the
+  same control when new events arrive. The headings now run in order: groups, then entries, then
+  an entry's sections.
+- The search box has a visible "Search events" label, and the selected filter is announced as
+  pressed rather than shown only by colour.
+- Screen readers announce connection changes once, when they happen, and each diagnostic line
+  (errors, the reload notice) through a separate announcer; the event list itself stays quiet.
+- Clear Events asks first when there's something to clear: press it once and it reads "Press
+  again to clear" for 5 seconds; a second press clears. Waiting, or Escape, keeps everything.
+- Text on Clear Events, the selected filter, error lines and the reload notice now has at least
+  4.5:1 contrast. Some of it was as low as 1.9:1.
 
 ### Changed
 
@@ -69,6 +82,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Development uses htmx 4 again: the htmx peer range now lists htmx 4 first
   (`>=4.0.0-beta6 <5 || ^2.0.11`), so installs resolve htmx 4.0.1 instead of 2.0.11. htmx 2 pages
   are still supported. The extension doesn't bundle htmx, so the published build is unchanged.
+- The release build runs the test suite (`bun run test`) after lint and stops before touching
+  `dist/` or `releases/` if a test fails. New tests cover the background relay's queue and per-tab
+  limits, the content script's capture window, error breaker, clone-failure warning and shutdown
+  after the extension reloads, and the panel's keyboard and screen-reader behaviour.
 
 ## [1.2.2] - 2026-11-04
 

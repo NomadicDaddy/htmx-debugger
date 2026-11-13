@@ -20,7 +20,7 @@
 								</div>
 								<div class="ml-10 flex items-center space-x-4">
 									<h1 class="rounded-md px-3 py-2 text-sm font-medium text-gray-300 hover:bg-gray-700 hover:text-white">htmx-debugger</h1>
-									<div id="connection-status-container" class="w-24 text-gray-300">
+									<div id="connection-status-container" class="w-24 text-gray-300" role="status" aria-atomic="true">
 										<span class="mr-2 inline-block h-2 w-2 rounded-full bg-red-500"></span>Disconnected
 									</div>
 								</div>
@@ -28,7 +28,8 @@
 							<div class="flex items-center">
 								<button
 									id="clear-button"
-									class="rounded-md bg-red-500 px-4 py-2 text-white hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2">
+									type="button"
+									class="rounded-md bg-red-700 px-4 py-2 text-white hover:bg-red-800 focus:outline-none focus:ring-2 focus:ring-red-700 focus:ring-offset-2">
 									Clear Events
 								</button>
 							</div>
@@ -43,25 +44,32 @@
 						<div class="rounded-lg border-4 border-dashed border-gray-200 p-4">
 							<div id="controls" class="mb-6 flex flex-wrap items-center gap-4">
 								<div class="flex-grow">
+									<label for="search-input" class="mb-1 block text-sm font-medium text-gray-700">Search events</label>
 									<input
 										type="text"
 										id="search-input"
+										name="event-search"
+										autocomplete="off"
 										placeholder="Search events..."
 										class="w-full rounded-md border px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
 								</div>
 								<div class="flex space-x-2">
 									<button
-										class="filter-button active rounded-md bg-blue-500 px-3 py-1 text-white hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+										type="button"
+										class="filter-button active rounded-md bg-blue-700 px-3 py-1 text-white hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-700 focus:ring-offset-2"
+										aria-pressed="true"
 										data-filter="ALL">
 										All
 									</button>
 									<button
 										class="filter-button rounded-md bg-gray-200 px-3 py-1 text-gray-700 hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2"
+										aria-pressed="false"
 										data-filter="REQUEST">
 										Requests
 									</button>
 									<button
 										class="filter-button rounded-md bg-gray-200 px-3 py-1 text-gray-700 hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2"
+										aria-pressed="false"
 										data-filter="RESPONSE">
 										Responses
 									</button>
@@ -70,11 +78,14 @@
 							<div id="debug-info" class="overflow-hidden rounded-lg bg-white shadow">
 								<!-- Debug information will be dynamically inserted here -->
 							</div>
+							<!-- Diagnostics are announced here; the event list changes too often to be live. -->
+							<div id="panel-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 						</div>
 					</div>
 				</div>
 			</main>
 		</div>
+		<script src="panel-a11y.js"></script>
 		<script src="panel.js"></script>
 	</body>
 </html>

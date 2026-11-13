@@ -1,5 +1,8 @@
 console.log('Panel script loaded. Tab ID:', chrome.devtools.inspectedWindow.tabId);
 
+// panel-a11y.js loads first and leaves the disclosures, announcer and Clear on one global.
+const a11y = globalThis.__htmxDebuggerPanelA11y;
+
 let backgroundPageConnection = null;
 let reconnectAttempts = 0;
 let reconnectScheduled = false;
@@ -130,18 +133,18 @@ function handlePanelMessage(message) {
 		}
 	} else if (message.type === 'TEST') {
 		console.log('Received test message:', message.data);
-		addDebugMessage(`Test message received: ${message.data}`, 'text-blue-500');
+		addDebugMessage(`Test message received: ${message.data}`, 'text-blue-700');
 		updateConnectionStatus(true);
 	} else if (message.type === 'TEST_CONFIRMATION') {
 		console.log('Received test confirmation:', message.data);
-		addDebugMessage(`Test confirmation: ${message.data}`, 'text-green-500');
+		addDebugMessage(`Test confirmation: ${message.data}`, 'text-green-700');
 		updateConnectionStatus(true);
 	} else if (message.type === 'ERROR') {
 		console.error('Received error message:', message.error);
 		// Content-script errors are labelled by source; a missing source means the error came
 		// from the background script itself.
 		const source = message.source === 'content-script' ? ' [content script]' : ' [background]';
-		addDebugMessage(`Error${source}: ${message.error}`, 'text-red-500');
+		addDebugMessage(`Error${source}: ${message.error}`, 'text-red-700');
 	} else if (message.type === 'CONNECTION_TEST') {
 		console.log('Received CONNECTION_TEST message');
 		// No need to update UI for CONNECTION_TEST
@@ -172,73 +175,72 @@ function initializePanel() {
 	lastHeartbeatTime = Date.now(); // Reset heartbeat time on initialization
 }
 
+// The panel rebuilds its whole list on every event. Expansion and keyboard focus are carried across
+// each rebuild, so an open entry stays open and a focused disclosure keeps focus while events arrive.
 function updateDebugInfo() {
 	const debugInfo = document.getElementById('debug-info');
 	const expansion = new Map();
+	const isOpen = (element) => !element.classList.contains('hidden');
 	debugInfo.querySelectorAll('.event-group').forEach((group) => {
 		expansion.set(group.dataset.group, {
-			open: !group.querySelector('.events-container').classList.contains('hidden'),
+			open: isOpen(group.querySelector('.events-container')),
 			entries: Array.from(group.querySelectorAll('.htmx-event'), (entry) => ({
-				open: !entry.querySelector('.event-content').classList.contains('hidden'),
-				fullDataOpen: !entry.querySelector('.event-content').lastElementChild.classList.contains('hidden'),
+				open: isOpen(entry.querySelector('.event-content')),
+				fullDataOpen: isOpen(entry.querySelector('.full-data-content')),
 			})),
 		});
 	});
+	const focusKey = a11y.focusedKey();
 	debugInfo.innerHTML = '';
 
 	Object.entries(eventGroups).forEach(([groupName, events]) => {
 		const groupElement = createGroupElement(groupName, events);
 		const state = expansion.get(groupName);
 		if (state) {
-			groupElement.querySelector('.events-container').classList.toggle('hidden', !state.open);
-			groupElement.querySelector('.group-header').classList.toggle('collapsed', !state.open);
+			a11y.setExpanded(groupElement.querySelector('.group-header'), groupElement.querySelector('.events-container'), state.open);
 			groupElement.querySelectorAll('.htmx-event').forEach((entry, index) => {
 				const entryState = state.entries[index];
 				if (!entryState) return;
-				entry.querySelector('.event-header').classList.toggle('collapsed', !entryState.open);
-				const content = entry.querySelector('.event-content');
-				content.classList.toggle('hidden', !entryState.open);
-				content.lastElementChild.classList.toggle('hidden', !entryState.fullDataOpen);
+				a11y.setExpanded(entry.querySelector('.event-header'), entry.querySelector('.event-content'), entryState.open);
+				a11y.setExpanded(entry.querySelector('.full-data-toggle'), entry.querySelector('.full-data-content'), entryState.fullDataOpen);
 			});
 		}
 		debugInfo.appendChild(groupElement);
 	});
 	filterDebugInfo();
+	a11y.restoreFocus(debugInfo, focusKey);
 }
 
+// Groups are h2 under the panel's h1, entries h3, and an entry's sections h4, each disclosure a
+// native button inside its heading.
 function createGroupElement(groupName, events) {
 	const groupElement = document.createElement('div');
 	groupElement.className = 'event-group mb-4 border border-gray-200 rounded-lg overflow-hidden';
 	groupElement.dataset.group = groupName;
 
-	const groupHeader = document.createElement('h3');
-	groupHeader.textContent = `Group: ${groupName} (${events.length} events)`;
-	groupHeader.className = 'group-header collapsed text-lg font-semibold bg-gray-100 px-4 py-2 cursor-pointer hover:bg-gray-200 transition-colors duration-200';
-	groupHeader.addEventListener('click', toggleGroup);
-
-	groupElement.appendChild(groupHeader);
-
 	const eventsContainer = document.createElement('div');
 	eventsContainer.className = 'events-container hidden';
-
-	events.forEach((event) => {
-		const eventElement = createEventElement(event);
-		eventsContainer.appendChild(eventElement);
+	events.forEach((event, index) => {
+		eventsContainer.appendChild(createEventElement(event, `${groupName}|${index}`));
 	});
 
+	groupElement.appendChild(
+		a11y.disclosure({
+			level: 2,
+			label: `Group: ${groupName} (${events.length} events)`,
+			className: 'group-header w-full text-left text-lg font-semibold bg-gray-100 px-4 py-2 cursor-pointer hover:bg-gray-200 transition-colors duration-200',
+			content: eventsContainer,
+			focusKey: `group|${groupName}`,
+		})
+	);
 	groupElement.appendChild(eventsContainer);
 	return groupElement;
 }
 
-function createEventElement(eventData) {
+function createEventElement(eventData, entryKey) {
 	const eventElement = document.createElement('div');
 	eventElement.className = 'htmx-event border-t border-gray-200 mb-4';
 	eventElement.dataset.eventType = eventData.type;
-
-	const eventHeader = document.createElement('h4');
-	eventHeader.textContent = `${eventData.type || 'Unknown Event'} (${eventData.timestamps.join(', ')})`;
-	eventHeader.className = 'event-header collapsed text-md font-medium bg-gray-50 px-4 py-2 cursor-pointer hover:bg-gray-100 transition-colors duration-200';
-	eventHeader.addEventListener('click', toggleEvent);
 
 	const eventContent = document.createElement('div');
 	eventContent.className = 'event-content hidden px-4 py-2 bg-white';
@@ -246,7 +248,7 @@ function createEventElement(eventData) {
 	if (eventData.target) {
 		const targetInfo = document.createElement('div');
 
-		const targetHeader = document.createElement('h5');
+		const targetHeader = document.createElement('h4');
 		targetHeader.className = 'font-bold mt-2';
 		targetHeader.textContent = 'Target Element:';
 		targetInfo.appendChild(targetHeader);
@@ -265,7 +267,7 @@ function createEventElement(eventData) {
 
 		// Handle HX Attributes
 		if (eventData.target.hxAttributes && eventData.target.hxAttributes.length > 0) {
-			const hxHeader = document.createElement('h5');
+			const hxHeader = document.createElement('h4');
 			hxHeader.className = 'font-bold mt-2 text-blue-600';
 			hxHeader.textContent = 'HX Attributes:';
 			targetInfo.appendChild(hxHeader);
@@ -298,13 +300,8 @@ function createEventElement(eventData) {
 		eventContent.appendChild(createSnapshotElement(eventData));
 	}
 
-	const fullDataHeader = document.createElement('h5');
-	fullDataHeader.textContent = 'Full Event Data';
-	fullDataHeader.className = 'font-bold mt-4 cursor-pointer';
-	fullDataHeader.addEventListener('click', toggleFullData);
-
 	const fullDataContent = document.createElement('div');
-	fullDataContent.className = 'hidden';
+	fullDataContent.className = 'full-data-content hidden';
 
 	const fullDataPre = document.createElement('pre');
 	fullDataPre.className = 'mt-2 p-2 bg-gray-100 rounded overflow-x-auto text-sm';
@@ -312,67 +309,57 @@ function createEventElement(eventData) {
 
 	fullDataContent.appendChild(fullDataPre);
 
-	eventContent.appendChild(fullDataHeader);
+	eventContent.appendChild(
+		a11y.disclosure({
+			level: 4,
+			label: 'Full Event Data',
+			className: 'full-data-toggle mt-4 cursor-pointer text-left font-bold',
+			content: fullDataContent,
+			focusKey: `full|${entryKey}`,
+		})
+	);
 	eventContent.appendChild(fullDataContent);
 
-	eventElement.appendChild(eventHeader);
+	eventElement.appendChild(
+		a11y.disclosure({
+			level: 3,
+			label: `${eventData.type || 'Unknown Event'} (${eventData.timestamps.join(', ')})`,
+			className: 'event-header w-full text-left text-md font-medium bg-gray-50 px-4 py-2 cursor-pointer hover:bg-gray-100 transition-colors duration-200',
+			content: eventContent,
+			focusKey: `entry|${entryKey}`,
+		})
+	);
 	eventElement.appendChild(eventContent);
 	return eventElement;
 }
 
-function toggleFullData(event) {
-	const header = event.target;
-	const content = header.nextElementSibling;
-	content.classList.toggle('hidden');
-}
-
-function toggleGroup(event) {
-	const header = event.target;
-	const group = header.parentElement;
-	const eventsContainer = group.querySelector('.events-container');
-
-	eventsContainer.classList.toggle('hidden');
-
-	// Update arrow icon based on the visibility of the events container
-	if (eventsContainer.classList.contains('hidden')) {
-		header.classList.add('collapsed');
-	} else {
-		header.classList.remove('collapsed');
-	}
-}
-
-function toggleEvent(event) {
-	const header = event.target;
-	const eventElement = header.parentElement;
-	const content = eventElement.querySelector('.event-content');
-
-	content.classList.toggle('hidden');
-
-	// Update arrow icon based on the visibility of the event content
-	if (content.classList.contains('hidden')) {
-		header.classList.add('collapsed');
-	} else {
-		header.classList.remove('collapsed');
-	}
-}
-
 document.getElementById('search-input').addEventListener('input', () => filterDebugInfo());
 
-document.getElementById('clear-button').addEventListener('click', function () {
-	document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events...</p>';
-	eventGroups = {};
-	beforeSwapMarkup = new Map();
-	requestStarts = new Map();
+a11y.confirmingClear(document.getElementById('clear-button'), {
+	hasCaptures: () => Object.keys(eventGroups).length > 0,
+	clear: () => {
+		document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events...</p>';
+		eventGroups = {};
+		beforeSwapMarkup = new Map();
+		requestStarts = new Map();
+	},
 });
+
+// The selected filter is told by aria-pressed as well as by colour, and its colours, hover included,
+// keep white text at 4.5:1 or better.
+const ACTIVE_FILTER_CLASSES = ['active', 'bg-blue-700', 'text-white', 'hover:bg-blue-800'];
+const INACTIVE_FILTER_CLASSES = ['bg-gray-200', 'text-gray-700', 'hover:bg-gray-300'];
 
 document.querySelectorAll('.filter-button').forEach((button) => {
 	button.addEventListener('click', function () {
 		document.querySelectorAll('.filter-button').forEach((btn) => {
-			btn.classList.remove('active', 'bg-blue-500', 'text-white');
-			btn.classList.add('bg-gray-200', 'text-gray-700');
+			btn.classList.remove(...ACTIVE_FILTER_CLASSES);
+			btn.classList.add(...INACTIVE_FILTER_CLASSES);
+			btn.setAttribute('aria-pressed', 'false');
 		});
-		this.classList.remove('bg-gray-200', 'text-gray-700');
-		this.classList.add('active', 'bg-blue-500', 'text-white');
+		this.classList.remove(...INACTIVE_FILTER_CLASSES);
+		this.classList.add(...ACTIVE_FILTER_CLASSES);
+		this.setAttribute('aria-pressed', 'true');
 		activeFilter = this.dataset.filter;
 		filterDebugInfo();
 	});
@@ -386,27 +373,33 @@ function filterDebugInfo() {
 		event.style.display = matchesFilter && matchesSearch ? 'block' : 'none';
 	});
 	document.querySelectorAll('.event-group').forEach((group) => {
-		group.style.display = group.querySelector('.htmx-event[style="display: block;"]') ? 'block' : 'none';
+		const shown = Array.from(group.querySelectorAll('.htmx-event')).some((event) => event.style.display === 'block');
+		group.style.display = shown ? 'block' : 'none';
 	});
 }
 
-function addDebugMessage(message, className = 'text-gray-500') {
+function addDebugMessage(message, className = 'text-gray-600') {
 	const debugInfo = document.getElementById('debug-info');
 	const messageElement = document.createElement('p');
 	messageElement.className = `${className} py-1`;
 	messageElement.textContent = message;
 	debugInfo.appendChild(messageElement);
+	a11y.announce(message);
 }
+
+// The status region announces a change, so an unchanged status (every message refreshes it) leaves
+// it alone rather than re-announcing "Connected".
+let shownConnectionStatus = null;
 
 function updateConnectionStatus(status) {
 	const statusContainer = document.getElementById('connection-status-container');
-	if (statusContainer) {
-		statusContainer.innerHTML = '';
-		const statusElement = document.createElement('span');
-		statusElement.textContent = status ? 'Connected' : 'Disconnected';
-		statusElement.className = status ? 'text-green-500' : 'text-red-500';
-		statusContainer.appendChild(statusElement);
-	}
+	if (!statusContainer || status === shownConnectionStatus) return;
+	shownConnectionStatus = status;
+	statusContainer.innerHTML = '';
+	const statusElement = document.createElement('span');
+	statusElement.textContent = status ? 'Connected' : 'Disconnected';
+	statusElement.className = status ? 'text-green-400' : 'text-red-400';
+	statusContainer.appendChild(statusElement);
 }
 
 // The background script already signals liveness with a HEARTBEAT every 5 seconds; the
@@ -533,7 +526,7 @@ chrome.devtools.network.onNavigated.addListener(function () {
 		forgetStale(requestStarts, check);
 		forgetStale(beforeSwapMarkup, check);
 		updateDebugInfo();
-		addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-500');
+		addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-800');
 		initializePanel();
 	});
 });
@@ -645,7 +638,7 @@ function createRequestElement(request) {
 	const section = document.createElement('div');
 	section.className = 'request-info';
 
-	const header = document.createElement('h5');
+	const header = document.createElement('h4');
 	header.className = 'font-bold mt-2';
 	header.textContent = 'Request:';
 	section.appendChild(header);
@@ -668,7 +661,7 @@ function createRequestElement(request) {
 		section.appendChild(duration);
 	}
 	if (request.headers) {
-		const headersHeader = document.createElement('h6');
+		const headersHeader = document.createElement('h5');
 		headersHeader.className = 'font-semibold mt-2';
 		headersHeader.textContent = 'Response headers:';
 		section.appendChild(headersHeader);
@@ -722,13 +715,13 @@ function createSnapshotElement(eventData) {
 	const section = document.createElement('div');
 	section.className = 'snapshot-info mt-4';
 
-	const header = document.createElement('h5');
+	const header = document.createElement('h4');
 	header.className = 'font-bold';
 	header.textContent = 'Element Snapshot:';
 	section.appendChild(header);
 
 	const block = (label, markup) => {
-		const title = document.createElement('h6');
+		const title = document.createElement('h5');
 		title.className = 'font-semibold mt-2';
 		title.textContent = label;
 		section.appendChild(title);

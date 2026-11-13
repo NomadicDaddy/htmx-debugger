@@ -77,14 +77,23 @@
 	}
 
 	.group-header::before,
-	.event-header::before {
+	.event-header::before,
+	.full-data-toggle::before {
 		content: '▶';
 		@apply mr-2 inline-block transition-transform duration-300;
 	}
 
 	.group-header:not(.collapsed)::before,
-	.event-header:not(.collapsed)::before {
+	.event-header:not(.collapsed)::before,
+	.full-data-toggle:not(.collapsed)::before {
 		@apply rotate-90 transform;
+	}
+
+	/* Disclosures are buttons now; keyboard focus shows as a ring, never only as a hover tint. */
+	.group-header:focus-visible,
+	.event-header:focus-visible,
+	.full-data-toggle:focus-visible {
+		@apply outline-none ring-2 ring-inset ring-blue-700;
 	}
 
 	.event-content {
@@ -92,7 +101,7 @@
 	}
 
 	.filter-button.active {
-		@apply bg-blue-500 text-white;
+		@apply bg-blue-700 text-white;
 	}
 
 	#debug-info {

@@ -7,6 +7,7 @@ import { createContext, runInContext } from 'node:vm';
 // the page the panel opened on, a moment after it opens. The panel clears its store only when the
 // inspected document changed (its performance.timeOrigin), so a request in flight keeps its first
 // events and its start time.
+const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 function loadPanel() {
@@ -33,6 +34,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
+	runInContext(a11ySource, context);
 	runInContext(panelSource, context);
 	runInContext('updateDebugInfo = () => {}; updateConnectionStatus = () => {}; globalThis.__inits = 0; initializePanel = () => __inits++;', context);
 	return { context, page };
