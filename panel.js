@@ -105,14 +105,22 @@ function checkHeartbeat() {
 	}
 }
 
+// Any message over the port proves the background is there, so every one counts as a heartbeat.
+// Only HEARTBEAT used to, so a panel receiving live events still read "Disconnected" until the
+// first heartbeat about 5 seconds after it connected (1.3.0 native acceptance).
+function markConnectionLive() {
+	lastHeartbeatTime = Date.now();
+	reconnectAttempts = 0;
+	reconnectExhaustedWarned = false;
+	watchForHeartbeat();
+	updateConnectionStatus(true);
+}
+
 function handlePanelMessage(message) {
 	console.log('Panel received message:', message);
+	markConnectionLive();
 	if (message.type === 'HEARTBEAT') {
-		lastHeartbeatTime = Date.now();
-		reconnectAttempts = 0;
-		reconnectExhaustedWarned = false;
-		watchForHeartbeat();
-		updateConnectionStatus(true);
+		// Nothing more: markConnectionLive is all a heartbeat does.
 	} else if (message.type === 'HTMX_DEBUG_INFO' || message.type === 'HTMX_EVENT' || message.type === 'HTMX_EVENT_FOR_PANEL') {
 		console.log('Received htmx event:', message.data);
 		if (message.data) {

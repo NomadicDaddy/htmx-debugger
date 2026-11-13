@@ -125,6 +125,11 @@ function startHeartbeat(tabId) {
 	if (heartbeatIntervals[tabId]) {
 		clearInterval(heartbeatIntervals[tabId]);
 	}
+	// One at once, so a panel on a quiet page reads Connected as soon as it registers rather
+	// than 5 seconds later.
+	if (connections[tabId]) {
+		connections[tabId].postMessage({ type: 'HEARTBEAT' });
+	}
 	heartbeatIntervals[tabId] = setInterval(() => {
 		// Changed to setInterval (self is already recognized)
 		if (connections[tabId]) {
