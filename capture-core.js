@@ -185,6 +185,30 @@
 			return headers;
 		},
 
+		// A Headers object as plain name/value pairs. Firefox's content script sees the page's
+		// Headers through an X-ray view, where the iterator entries() returns has next() but can't
+		// be spread or iterated, so Object.fromEntries threw and the whole event was dropped
+		// (Phillip's hand check, Room #47314). forEach works across the X-ray; next() is the
+		// fallback; an unreadable object becomes a placeholder rather than losing the event.
+		headersObject: function (input) {
+			const output = {};
+			try {
+				if (typeof input.forEach === 'function') {
+					input.forEach((value, name) => {
+						output[name] = value;
+					});
+					return output;
+				}
+				const entries = input.entries();
+				for (let step = entries.next(); !step.done; step = entries.next()) {
+					output[step.value[0]] = step.value[1];
+				}
+				return output;
+			} catch {
+				return '[Headers]';
+			}
+		},
+
 		sanitizeDetail: function (input, seen = new WeakSet()) {
 			if (input === null || input === undefined) {
 				return null;
@@ -208,7 +232,7 @@
 				return undefined;
 			}
 			if (Object.prototype.toString.call(input) === '[object Headers]') {
-				return Object.fromEntries(input.entries());
+				return this.headersObject(input);
 			}
 			if (Object.prototype.toString.call(input) === '[object Response]') {
 				// htmx owns the body stream; inspect metadata without reading it.

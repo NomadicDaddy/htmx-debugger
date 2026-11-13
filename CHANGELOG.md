@@ -54,6 +54,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   clear itself then, often in the middle of that request, so an htmx 4 page's first request lost
   its opening events and showed no duration. The panel now clears only when the page itself was
   reloaded or replaced, and a reload keeps the new page's events that arrive while it checks.
+- In Firefox, htmx 4 events that carry request or response headers reach the panel. Firefox
+  shows the content script the page's Headers objects through a protective wrapper whose
+  iterator can't be iterated from there, so each such event threw and was dropped, which left a
+  request with only its first event. Headers are now copied in a way that works through the
+  wrapper, and a Headers object that can't be read at all shows as `[Headers]` instead of losing
+  the event.
 
 ### Changed
 
