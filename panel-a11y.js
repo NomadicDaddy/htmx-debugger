@@ -40,12 +40,20 @@ globalThis.__htmxDebuggerPanelA11y = (() => {
 	}
 
 	// Diagnostics go to one polite live region, never the event list, which changes too often to
-	// be live. Emptying it first makes a repeated message announce again.
+	// be live. The region is emptied, and the message is written ANNOUNCE_DELAY_MS later: emptying
+	// and refilling it in one task can leave no change for a screen reader to speak, so a repeated
+	// message would be silent (Morticia #47876). A newer message replaces one still waiting.
+	const ANNOUNCE_DELAY_MS = 100;
+	let pendingAnnouncement = null;
 	function announce(message) {
 		const region = document.getElementById('panel-announcer');
 		if (!region) return;
+		clearTimeout(pendingAnnouncement);
 		region.textContent = '';
-		region.textContent = message;
+		pendingAnnouncement = setTimeout(() => {
+			pendingAnnouncement = null;
+			region.textContent = message;
+		}, ANNOUNCE_DELAY_MS);
 	}
 
 	// Clear asks twice: the first press arms it for CLEAR_CONFIRM_MS and says so, the second clears.

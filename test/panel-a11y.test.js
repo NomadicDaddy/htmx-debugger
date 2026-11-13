@@ -92,6 +92,7 @@ class FakeElement {
 
 function loadPanel() {
 	const timers = [];
+	let timerIds = 0;
 	const document = { activeElement: null, addEventListener() {} };
 	const root = new FakeElement(document, 'body');
 	const byId = {};
@@ -126,14 +127,30 @@ function loadPanel() {
 		},
 		console: { log() {}, warn() {}, error() {} },
 		document,
-		setTimeout: (callback, ms) => timers.push({ callback, ms }),
-		clearTimeout: () => timers.splice(0),
+		setTimeout: (callback, ms) => {
+			const id = ++timerIds;
+			timers.push({ id, callback, ms });
+			return id;
+		},
+		clearTimeout: (id) => {
+			const index = timers.findIndex((timer) => timer.id === id);
+			if (index !== -1) timers.splice(index, 1);
+		},
 		setInterval() {},
 		Date,
 	});
 	runInContext(a11ySource, context);
 	runInContext(panelSource, context);
-	return { context, document, byId, timers };
+	// What the announcer says once its pending message is written.
+	const spoken = () => {
+		const due = timers.filter((timer) => timer.ms === 100);
+		due.forEach((timer) => {
+			timers.splice(timers.indexOf(timer), 1);
+			timer.callback();
+		});
+		return byId['panel-announcer'].textContent;
+	};
+	return { context, document, byId, timers, spoken };
 }
 
 const target = (id) => ({ tagName: 'P', id, className: '', attributes: [], markup: `<p id="${id}"></p>` });
@@ -204,32 +221,32 @@ test('the selected filter is told by aria-pressed', () => {
 });
 
 test('Clear asks first: one press keeps every capture, a second clears, waiting or Escape cancels', () => {
-	const { context, byId, timers } = loadPanel();
+	const { context, byId, timers, spoken } = loadPanel();
 	const clear = byId['clear-button'];
 	const captured = () => runInContext('Object.keys(eventGroups).length', context);
 	arrive(context, 'htmx:load');
 	clear.click();
 	expect(captured()).toBe(1);
 	expect(clear.textContent).toBe('Press again to clear');
-	expect(byId['panel-announcer'].textContent).toContain('again within 5 seconds');
+	expect(spoken()).toContain('again within 5 seconds');
 	timers.find((timer) => timer.ms === 5000).callback();
 	expect(captured()).toBe(1);
 	expect(clear.textContent).toBe('Clear Events');
 	clear.click();
 	clear.dispatch('keydown', { key: 'Escape' });
 	expect(captured()).toBe(1);
-	expect(byId['panel-announcer'].textContent).toBe('Clear cancelled. Captured events kept.');
+	expect(spoken()).toBe('Clear cancelled. Captured events kept.');
 	clear.click();
 	clear.click();
 	expect(captured()).toBe(0);
-	expect(byId['panel-announcer'].textContent).toBe('Captured events cleared.');
+	expect(spoken()).toBe('Captured events cleared.');
 	expect(byId['debug-info'].textContent).toContain('Waiting for new htmx events');
 	clear.click();
 	expect(clear.textContent).toBe('Clear Events');
 });
 
 test('diagnostics are announced, and an unchanged connection status is not re-announced', () => {
-	const { context, byId } = loadPanel();
+	const { context, byId, spoken } = loadPanel();
 	const status = byId['connection-status-container'];
 	context.updateConnectionStatus(true);
 	const shown = status.children[0];
@@ -239,5 +256,20 @@ test('diagnostics are announced, and an unchanged connection status is not re-an
 	context.updateConnectionStatus(false);
 	expect(status.textContent).toBe('Disconnected');
 	context.handlePanelMessage({ type: 'ERROR', error: 'boom' });
-	expect(byId['panel-announcer'].textContent).toBe('Error [background]: boom');
+	expect(spoken()).toBe('Error [background]: boom');
+});
+
+// Morticia #47876: emptying and refilling the region in one task leaves no change to speak, so a
+// repeated message must clear the region first and write itself back only after a delay.
+test('a repeated diagnostic empties the announcer before saying it again', () => {
+	const { context, byId, spoken } = loadPanel();
+	context.handlePanelMessage({ type: 'ERROR', error: 'boom' });
+	expect(byId['panel-announcer'].textContent).toBe('');
+	expect(spoken()).toBe('Error [background]: boom');
+	context.handlePanelMessage({ type: 'ERROR', error: 'boom' });
+	expect(byId['panel-announcer'].textContent).toBe('');
+	expect(spoken()).toBe('Error [background]: boom');
+	context.handlePanelMessage({ type: 'ERROR', error: 'first' });
+	context.handlePanelMessage({ type: 'ERROR', error: 'second' });
+	expect(spoken()).toBe('Error [background]: second');
 });
