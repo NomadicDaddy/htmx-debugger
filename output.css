@@ -705,6 +705,9 @@
 	.break-all {
 		word-break: break-all;
 	}
+	.whitespace-pre-wrap {
+		white-space: pre-wrap;
+	}
 	.text-blue-500 {
 		color: var(--color-blue-500);
 	}

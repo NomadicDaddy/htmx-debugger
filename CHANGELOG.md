@@ -24,6 +24,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   XMLHttpRequest has neither; those two fields are gone. Different requests to the same element
   (a GET and a POST that both update `#out`) keep separate entries; only true repeats fold, and a
   folded entry's Request section and Full Event Data both describe its first occurrence.
+- The element snapshot shows real markup. The capture records the `outerHTML` of the event's
+  element and of the swap target (htmx 2's `detail.target`, htmx 4's `ctx.target`) when the event
+  fires, cut at 4,000 characters with a note of how much was left out. A swap's after-swap and
+  after-settle entries show the target's markup before and after the swap, paired by its id, so
+  the two differ when htmx changed it; before, "After" always equalled "Before" and neither showed
+  markup. An element htmx changed between two occurrences of an event is a new entry rather than a
+  fold. An event whose element failed to serialize now reaches the panel with a "Snapshot
+  unavailable" line instead of being dropped.
 
 ### Changed
 

@@ -286,38 +286,8 @@ function createEventElement(eventData) {
 	}
 
 	// Add snapshot information
-	if (eventData.afterSnapshot) {
-		const snapshotInfo = document.createElement('div');
-		snapshotInfo.className = 'mt-4';
-
-		const snapshotHeader = document.createElement('h5');
-		snapshotHeader.className = 'font-bold';
-		snapshotHeader.textContent = 'Element Snapshot:';
-		snapshotInfo.appendChild(snapshotHeader);
-
-		if (eventData.beforeSnapshot) {
-			const beforeHeader = document.createElement('h6');
-			beforeHeader.className = 'font-semibold mt-2';
-			beforeHeader.textContent = 'Before:';
-			snapshotInfo.appendChild(beforeHeader);
-
-			const beforePre = document.createElement('pre');
-			beforePre.className = 'mt-1 p-2 bg-gray-100 rounded overflow-x-auto text-sm';
-			beforePre.textContent = JSON.stringify(eventData.beforeSnapshot, null, 2);
-			snapshotInfo.appendChild(beforePre);
-		}
-
-		const afterHeader = document.createElement('h6');
-		afterHeader.className = 'font-semibold mt-2';
-		afterHeader.textContent = 'After:';
-		snapshotInfo.appendChild(afterHeader);
-
-		const afterPre = document.createElement('pre');
-		afterPre.className = 'mt-1 p-2 bg-gray-100 rounded overflow-x-auto text-sm';
-		afterPre.textContent = JSON.stringify(eventData.afterSnapshot, null, 2);
-		snapshotInfo.appendChild(afterPre);
-
-		eventContent.appendChild(snapshotInfo);
+	if (eventData.snapshot) {
+		eventContent.appendChild(createSnapshotElement(eventData));
 	}
 
 	const fullDataHeader = document.createElement('h5');
@@ -383,6 +353,7 @@ document.getElementById('search-input').addEventListener('input', () => filterDe
 document.getElementById('clear-button').addEventListener('click', function () {
 	document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events...</p>';
 	eventGroups = {};
+	beforeSwapMarkup = new Map();
 });
 
 document.querySelectorAll('.filter-button').forEach((button) => {
@@ -456,6 +427,7 @@ chrome.devtools.network.onNavigated.addListener(function () {
 	console.log('Page reloaded, reinitializing htmx-debugger');
 	addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-500');
 	eventGroups = {};
+	beforeSwapMarkup = new Map();
 	initializePanel();
 });
 
@@ -489,9 +461,10 @@ function handleHtmxEvent(event) {
 		xhr: event.xhr || null,
 		responseHeaders: event.responseHeaders || null,
 		request: requestSummary(event),
-		beforeSnapshot: captureElementSnapshot(event.target),
+		snapshot: elementSnapshot(event.swapTarget || event.target),
 		// Add any other properties you want to preserve
 	};
+	pairSwapSnapshot(normalizedEvent, event.swapTarget || event.target);
 
 	let groupName = determineGroupName(normalizedEvent);
 
@@ -503,7 +476,8 @@ function handleHtmxEvent(event) {
 	// request (verb and path) is part of that identity: a GET and a POST that both update #out are
 	// different requests and keep separate entries, so each one's details stay inspectable, and a
 	// folded entry's Request section and Full Event Data both describe its first occurrence (Roger
-	// #45711).
+	// #45711). The target includes its captured markup, so an element htmx changed between two
+	// occurrences is a new entry rather than a fold that would hide one of them.
 	const requestKey = (entry) => (entry.request ? `${entry.request.verb ?? ''} ${entry.request.path ?? ''}` : '');
 	let existingEvent = eventGroups[groupName].find(
 		(e) => e.type === normalizedEvent.type && JSON.stringify(e.target) === JSON.stringify(normalizedEvent.target) && requestKey(e) === requestKey(normalizedEvent)
@@ -512,8 +486,6 @@ function handleHtmxEvent(event) {
 	if (existingEvent) {
 		// If it exists, add the new timestamp to the existing event
 		existingEvent.timestamps.push(eventTimestamp);
-		// Update the afterSnapshot
-		existingEvent.afterSnapshot = captureElementSnapshot(event.target);
 	} else {
 		// Otherwise, add the new event to the group
 		eventGroups[groupName].push(normalizedEvent);
@@ -587,16 +559,66 @@ function createRequestElement(request) {
 	return section;
 }
 
-function captureElementSnapshot(element) {
-	if (!element) return null;
-	return {
-		outerHTML: element.outerHTML,
-		innerHTML: element.innerHTML,
-		attributes: Array.from(element.attributes).map((attr) => ({
-			name: attr.name,
-			value: attr.value,
-		})),
+// The snapshot of an event's element, from the bounded markup the content script captured when the
+// event fired: { markup }, or { unavailable } with a readable reason when the element could not be
+// serialized or carried no markup. Null when the event has no element at all.
+function elementSnapshot(info) {
+	if (!info || typeof info !== 'object') return null;
+	if (typeof info.markup === 'string') return { markup: info.markup };
+	if (info.error) return { unavailable: `Snapshot unavailable: ${String(info.error)}` };
+	return { unavailable: 'Snapshot unavailable: no markup was captured for this element' };
+}
+
+// A swap's Before and After. A before-swap event records the swap target's markup by id; the
+// after-swap and after-settle events on the same id show it as Before beside their own markup as
+// After. A target without an id is never paired, since another element could share its tag.
+const BEFORE_SWAP_TYPES = ['htmx:beforeSwap', 'htmx:before:swap'];
+const AFTER_SWAP_TYPES = ['htmx:afterSwap', 'htmx:after:swap', 'htmx:afterSettle', 'htmx:after:settle'];
+let beforeSwapMarkup = new Map();
+
+function pairSwapSnapshot(entry, info) {
+	const id = info && typeof info.id === 'string' ? info.id : '';
+	if (!id || !entry.snapshot || entry.snapshot.markup === undefined) return;
+	const key = `${info.tagName}#${id}`;
+	if (BEFORE_SWAP_TYPES.includes(entry.type)) {
+		beforeSwapMarkup.set(key, entry.snapshot.markup);
+	} else if (AFTER_SWAP_TYPES.includes(entry.type) && beforeSwapMarkup.has(key)) {
+		entry.beforeSwap = beforeSwapMarkup.get(key);
+	}
+}
+
+function createSnapshotElement(eventData) {
+	const section = document.createElement('div');
+	section.className = 'snapshot-info mt-4';
+
+	const header = document.createElement('h5');
+	header.className = 'font-bold';
+	header.textContent = 'Element Snapshot:';
+	section.appendChild(header);
+
+	const block = (label, markup) => {
+		const title = document.createElement('h6');
+		title.className = 'font-semibold mt-2';
+		title.textContent = label;
+		section.appendChild(title);
+		const pre = document.createElement('pre');
+		pre.className = 'mt-1 p-2 bg-gray-100 rounded overflow-x-auto text-sm whitespace-pre-wrap break-all';
+		pre.textContent = markup;
+		section.appendChild(pre);
 	};
+
+	if (eventData.snapshot.unavailable) {
+		const line = document.createElement('p');
+		line.className = 'text-gray-600';
+		line.textContent = eventData.snapshot.unavailable;
+		section.appendChild(line);
+	} else if (eventData.beforeSwap !== undefined) {
+		block('Before swap:', eventData.beforeSwap);
+		block('After swap:', eventData.snapshot.markup);
+	} else {
+		block('Markup when the event fired:', eventData.snapshot.markup);
+	}
+	return section;
 }
 
 function determineGroupName(event) {

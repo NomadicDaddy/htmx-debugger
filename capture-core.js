@@ -19,6 +19,8 @@
 	};
 	const elementAttributes = elementAccessor('attributes');
 	const elementTagName = elementAccessor('tagName');
+	const elementOuterHTML = elementAccessor('outerHTML');
+	const MAX_MARKUP_CHARS = 4000;
 
 	const core = {
 		htmxEvents: [
@@ -103,7 +105,18 @@
 			'htmx:xhr:progress',
 		],
 
-		getElementInfo: function (element) {
+		// The element's outerHTML, cut at MAX_MARKUP_CHARS with a note of how much was left out, so
+		// one large target can't crowd every other event out of the relay and the panel.
+		elementMarkup: function (element) {
+			const markup = elementOuterHTML.call(element);
+			if (typeof markup !== 'string') return undefined;
+			if (markup.length <= MAX_MARKUP_CHARS) return markup;
+			return `${markup.slice(0, MAX_MARKUP_CHARS)}\n… (${markup.length - MAX_MARKUP_CHARS} more characters)`;
+		},
+
+		// withMarkup adds the element's bounded markup. Only the event's own element and the swap
+		// target carry it: every other element inside the detail stays attributes-only.
+		getElementInfo: function (element, withMarkup = false) {
 			if (!element) return null;
 			try {
 				if (typeof Element === 'undefined' || !(element instanceof Element)) {
@@ -126,7 +139,7 @@
 					return attr ? attr.value : '';
 				};
 
-				return {
+				const info = {
 					id: attributeValue('id'),
 					tagName: elementTagName.call(element),
 					// SVG elements expose className as a non-cloneable SVGAnimatedString
@@ -134,6 +147,9 @@
 					attributes: attributes,
 					hxAttributes: hxAttributes.length > 0 ? hxAttributes : undefined,
 				};
+				const markup = withMarkup ? this.elementMarkup(element) : undefined;
+				if (markup !== undefined) info.markup = markup;
+				return info;
 			} catch (error) {
 				console.error('Error getting element info:', error);
 				return { error: 'Failed to get element info' };
@@ -287,6 +303,14 @@
 		// worlds build it the same way, so the panel sees one shape whichever world produced it.
 		eventPayload: function (detail, type) {
 			const payload = { detail: this.sanitizeDetail(detail) };
+			// The element htmx swaps (htmx 2's detail.target, htmx 4's ctx.target), with its markup
+			// as it is at this moment: before the swap on a before-swap event, after it on an
+			// after-swap one.
+			const ctx = detail && typeof detail.ctx === 'object' ? detail.ctx : null;
+			const swapTarget = (detail && detail.target) || (ctx && ctx.target);
+			if (typeof Element !== 'undefined' && swapTarget instanceof Element) {
+				payload.swapTarget = this.getElementInfo(swapTarget, true);
+			}
 			if (type.startsWith('htmx:xhr:') && detail && detail.xhr) {
 				payload.xhr = this.getXhrInfo(detail.xhr);
 			}

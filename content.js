@@ -17,7 +17,7 @@
 	const relayKey = (type, timeStamp) => `${type}|${timeStamp}`;
 	// The page can dispatch the relay event itself, so the receiver enforces the bound and the
 	// shape too: only these fields are taken, and nothing larger than page-capture.js would send.
-	const RELAY_FIELDS = ['detail', 'xhr', 'responseHeaders'];
+	const RELAY_FIELDS = ['detail', 'xhr', 'responseHeaders', 'swapTarget'];
 	const MAX_RELAY_CHARS = 256 * 1024;
 	// Relays waiting for their event within one task. Real nesting is a handful deep.
 	const MAX_PENDING_RELAYS = 64;
@@ -89,8 +89,8 @@
 			return !this.isContextInvalidated && this.isExtensionEnvironment();
 		},
 
-		getElementInfo: function (element) {
-			return core.getElementInfo(element);
+		getElementInfo: function (element, withMarkup = false) {
+			return core.getElementInfo(element, withMarkup);
 		},
 
 		// What page-capture.js relayed for exactly this event, if anything. Two relays under one
@@ -143,11 +143,12 @@
 				const eventInfo = {
 					type: event.type,
 					timestamp: new Date().toISOString(),
-					target: this.getElementInfo(event.target),
+					target: this.getElementInfo(event.target, true),
 					detail: payload.detail ?? null,
 				};
 				if (payload.xhr !== undefined) eventInfo.xhr = payload.xhr;
 				if (payload.responseHeaders !== undefined) eventInfo.responseHeaders = payload.responseHeaders;
+				if (payload.swapTarget !== undefined) eventInfo.swapTarget = payload.swapTarget;
 
 				this.sendMessage({
 					type: 'HTMX_EVENT',
@@ -438,6 +439,7 @@
 		const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 		if (accepted.xhr !== undefined && !isObject(accepted.xhr)) return null;
 		if (accepted.responseHeaders !== undefined && !isObject(accepted.responseHeaders)) return null;
+		if (accepted.swapTarget !== undefined && !isObject(accepted.swapTarget)) return null;
 		try {
 			if (JSON.stringify(accepted).length > MAX_RELAY_CHARS) return null;
 		} catch {

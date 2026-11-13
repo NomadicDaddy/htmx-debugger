@@ -79,7 +79,7 @@ test('no N/A from xhr.url or xhr.method, and no request section for a non-reques
 // each with its own Request section matching its own Full Event Data.
 test('different requests on one target keep separate, consistent entries', () => {
 	const context = loadPanel();
-	runInContext('updateDebugInfo = () => {}; captureElementSnapshot = () => null;', context);
+	runInContext('updateDebugInfo = () => {};', context);
 	const target = { tagName: 'DIV', id: 'out', className: '', attributes: [] };
 	const afterRequest = (verb, path, at) => ({
 		type: 'htmx:afterRequest',
