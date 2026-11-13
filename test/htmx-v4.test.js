@@ -62,7 +62,7 @@ async function mountContentScript() {
 	runInContext(source, context);
 	documentListeners.get('DOMContentLoaded')();
 	await new Promise((resolve) => setImmediate(resolve));
-	const relay = (type, payload) => documentListeners.get(RELAY_EVENT)({ detail: { type, payload } });
+	const relay = (type, payload, timeStamp = 10) => documentListeners.get(RELAY_EVENT)({ detail: { type, timeStamp, payload } });
 	return { listeners, messages, relay, context, target: new TestElement() };
 }
 
@@ -108,7 +108,7 @@ test('uses the relayed page-world payload when the event detail is null', async 
 	relay('htmx:beforeRequest', {
 		detail: { requestConfig: { verb: 'post', path: '/save' }, pathInfo: { requestPath: '/save' } },
 	});
-	listeners.get('htmx:beforeRequest')({ type: 'htmx:beforeRequest', target, detail: null });
+	listeners.get('htmx:beforeRequest')({ type: 'htmx:beforeRequest', timeStamp: 10, target, detail: null });
 	const captured = messages.find((message) => message.type === 'HTMX_EVENT')?.data;
 	expect(captured.detail.requestConfig.path).toBe('/save');
 	expect(captured.detail.requestConfig.verb).toBe('post');
@@ -119,7 +119,7 @@ test('drops a relayed payload that no htmx event consumed in its own task', asyn
 	const { listeners, messages, relay, target } = await mountContentScript();
 	relay('htmx:load', { detail: { stale: true } });
 	await new Promise((resolve) => setImmediate(resolve));
-	listeners.get('htmx:load')({ type: 'htmx:load', target, detail: null });
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 10, target, detail: null });
 	const captured = messages.find((message) => message.type === 'HTMX_EVENT')?.data;
 	expect(captured.detail).toBe(null);
 });
@@ -128,7 +128,46 @@ test('ignores a relay for an event name the content script does not capture', as
 	const { listeners, messages, relay, target } = await mountContentScript();
 	relay('htmx:notAnEvent', { detail: { injected: true } });
 	relay('htmx:load', 'not an object');
-	listeners.get('htmx:load')({ type: 'htmx:load', target, detail: null });
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 10, target, detail: null });
+	const captured = messages.find((message) => message.type === 'HTMX_EVENT')?.data;
+	expect(captured.detail).toBe(null);
+});
+
+// Roger #45680, finding 1: a page can dispatch the relay event itself.
+test('takes only the allowed relay fields, and refuses an oversized relay', async () => {
+	const { listeners, messages, relay, target } = await mountContentScript();
+	relay('htmx:load', { detail: { real: true }, type: 'forged', target: { id: 'fake' }, timestamp: 'forged' });
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 10, target, detail: null });
+	const first = messages.filter((message) => message.type === 'HTMX_EVENT')[0].data;
+	expect(first.type).toBe('htmx:load');
+	expect(first.target.id).toBe('save');
+	expect(first.timestamp).not.toBe('forged');
+	expect(first.detail.real).toBe(true);
+	relay('htmx:load', { detail: { big: 'x'.repeat(300000) } }, 11);
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 11, target, detail: null });
+	const second = messages.filter((message) => message.type === 'HTMX_EVENT')[1].data;
+	expect(second.detail).toBe(null);
+	relay('htmx:load', { detail: {}, xhr: 'not an object' }, 12);
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 12, target, detail: null });
+	expect(messages.filter((message) => message.type === 'HTMX_EVENT')[2].data.detail).toBe(null);
+});
+
+// Roger #45680, finding 2: an outer htmx event's relay, then a nested one of the same type that
+// never reaches document.body, then the outer event. The outer event gets its own payload.
+test('matches a relay to its own event, not to a nested event of the same type', async () => {
+	const { listeners, messages, relay, target } = await mountContentScript();
+	relay('htmx:load', { detail: { marker: 'outer' } }, 20);
+	relay('htmx:load', { detail: { marker: 'inner' } }, 21);
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 20, target, detail: null });
+	const captured = messages.find((message) => message.type === 'HTMX_EVENT')?.data;
+	expect(captured.detail.marker).toBe('outer');
+});
+
+test('uses no relay when two share one event key', async () => {
+	const { listeners, messages, relay, target } = await mountContentScript();
+	relay('htmx:load', { detail: { marker: 'a' } }, 30);
+	relay('htmx:load', { detail: { marker: 'b' } }, 30);
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 30, target, detail: null });
 	const captured = messages.find((message) => message.type === 'HTMX_EVENT')?.data;
 	expect(captured.detail).toBe(null);
 });
@@ -180,6 +219,7 @@ test('page-capture relays plain values for a detail that cannot cross worlds', (
 	expect(windowListeners.get('htmx:xhr:loadend')?.capture).toBe(true);
 	windowListeners.get('htmx:xhr:loadend').listener({
 		type: 'htmx:xhr:loadend',
+		timeStamp: 42,
 		detail: {
 			elt: new TestElement(),
 			xhr: new FakeXhr(),
@@ -187,9 +227,10 @@ test('page-capture relays plain values for a detail that cannot cross worlds', (
 		},
 	});
 	expect(dispatched).toHaveLength(1);
-	const { type, payload } = dispatched[0].detail;
+	const { type, timeStamp, payload } = dispatched[0].detail;
 	expect(dispatched[0].type).toBe(RELAY_EVENT);
 	expect(type).toBe('htmx:xhr:loadend');
+	expect(timeStamp).toBe(42);
 	expect(payload.detail.requestConfig.path).toBe('/fragment');
 	expect(payload.detail.requestConfig.triggeringEvent).toBeUndefined();
 	expect(payload.detail.elt.tagName).toBe('BUTTON');

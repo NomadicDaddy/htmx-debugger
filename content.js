@@ -9,10 +9,16 @@
 		return;
 	}
 	const RELAY_EVENT = 'htmx-debugger:page-detail';
-	// Relayed payloads from page-capture.js, per event type, newest last. A page listener can
-	// dispatch another htmx event inside an htmx event's dispatch, so one slot is not enough.
+	// Relayed payloads from page-capture.js, keyed by the event they describe: its type and its
+	// timeStamp, which both worlds read off the same underlying event. A nested htmx event of the
+	// same type has its own timeStamp, so it can never hand its payload to the outer one (Roger
+	// #45680). Each key holds a list; more than one entry under a key is ambiguous and yields none.
 	const relayed = new Map();
-	const MAX_RELAYED_PER_TYPE = 8;
+	const relayKey = (type, timeStamp) => `${type}|${timeStamp}`;
+	// The page can dispatch the relay event itself, so the receiver enforces the bound and the
+	// shape too: only these fields are taken, and nothing larger than page-capture.js would send.
+	const RELAY_FIELDS = ['detail', 'xhr', 'responseHeaders'];
+	const MAX_RELAY_CHARS = 256 * 1024;
 
 	const htmxDebugger = {
 		isConnected: false,
@@ -84,13 +90,13 @@
 			return core.getElementInfo(element);
 		},
 
-		// What page-capture.js relayed for this event type during the current dispatch, if anything.
-		takeRelayed: function (type) {
-			const stack = relayed.get(type);
-			if (!stack || stack.length === 0) return null;
-			const payload = stack.pop();
-			if (stack.length === 0) relayed.delete(type);
-			return payload;
+		// What page-capture.js relayed for exactly this event, if anything. Two relays under one
+		// key cannot be told apart, so neither is used: no detail is better than the wrong one.
+		takeRelayed: function (event) {
+			const key = relayKey(event.type, event.timeStamp);
+			const entries = relayed.get(key);
+			relayed.delete(key);
+			return entries && entries.length === 1 ? entries[0] : null;
 		},
 
 		// Firefox gives content scripts an X-ray view of page objects instead of a clone, so the
@@ -127,15 +133,18 @@
 				// The page's detail only reaches this world when it can be cloned, which htmx's own
 				// never can. Then the payload page-capture.js relayed for this event stands in
 				// (Chrome), or the page object read through Firefox's X-ray view.
-				const fromRelay = this.takeRelayed(event.type);
+				const fromRelay = this.takeRelayed(event);
 				const own = event.detail ?? this.pageDetail(event);
-				const payload = own !== null && own !== undefined ? core.eventPayload(own, event.type) : (fromRelay ?? { detail: null });
+				const payload = own !== null && own !== undefined ? core.eventPayload(own, event.type) : (fromRelay ?? {});
+				// Built field by field: a payload never sets the type, timestamp or target.
 				const eventInfo = {
 					type: event.type,
 					timestamp: new Date().toISOString(),
 					target: this.getElementInfo(event.target),
-					...payload,
+					detail: payload.detail ?? null,
 				};
+				if (payload.xhr !== undefined) eventInfo.xhr = payload.xhr;
+				if (payload.responseHeaders !== undefined) eventInfo.responseHeaders = payload.responseHeaders;
 
 				this.sendMessage({
 					type: 'HTMX_EVENT',
@@ -414,25 +423,43 @@
 
 	const htmxEvents = core.htmxEvents;
 
+	// The bounded, allowlisted copy of a relayed payload, or null when it is not one page-capture.js
+	// could have sent. A page can dispatch the relay event itself; its payload never sets anything
+	// but these fields, and never more than the size page-capture.js caps itself at.
+	const acceptRelayPayload = (payload) => {
+		if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+		const accepted = {};
+		for (const field of RELAY_FIELDS) {
+			if (payload[field] !== undefined) accepted[field] = payload[field];
+		}
+		const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+		if (accepted.xhr !== undefined && !isObject(accepted.xhr)) return null;
+		if (accepted.responseHeaders !== undefined && !isObject(accepted.responseHeaders)) return null;
+		try {
+			if (JSON.stringify(accepted).length > MAX_RELAY_CHARS) return null;
+		} catch {
+			return null;
+		}
+		return accepted;
+	};
+
 	// page-capture.js relays each htmx event's payload just before the event reaches document.body.
 	// Accept only the expected shape, for an htmx event name this script listens for.
 	document.addEventListener(RELAY_EVENT, (event) => {
 		const relay = event.detail;
 		if (!relay || typeof relay.type !== 'string' || !htmxEvents.includes(relay.type)) return;
-		if (!relay.payload || typeof relay.payload !== 'object') return;
-		const stack = relayed.get(relay.type) ?? [];
-		stack.push(relay.payload);
-		if (stack.length > MAX_RELAYED_PER_TYPE) stack.shift();
-		relayed.set(relay.type, stack);
+		if (typeof relay.timeStamp !== 'number' || !Number.isFinite(relay.timeStamp)) return;
+		const payload = acceptRelayPayload(relay.payload);
+		if (!payload) return;
+		const key = relayKey(relay.type, relay.timeStamp);
+		const entries = relayed.get(key) ?? [];
+		entries.push(payload);
+		relayed.set(key, entries);
 		// Relay and log happen inside one synchronous dispatch. A payload still here once that
 		// dispatch's task ends belongs to an event that never reached document.body (one fired on
-		// document itself, say), and must not be handed to a later event of the same type.
+		// document itself, say), and is dropped so the map cannot grow.
 		queueMicrotask(() => {
-			const pending = relayed.get(relay.type);
-			const index = pending ? pending.indexOf(relay.payload) : -1;
-			if (index < 0) return;
-			pending.splice(index, 1);
-			if (pending.length === 0) relayed.delete(relay.type);
+			relayed.delete(key);
 		});
 	});
 

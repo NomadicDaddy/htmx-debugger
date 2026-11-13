@@ -35,7 +35,9 @@
 		} catch {
 			payload = { detail: { relayFailed: true } };
 		}
-		document.dispatchEvent(new CustomEvent(RELAY_EVENT, { detail: { type: event.type, payload } }));
+		// timeStamp is a number both worlds read off the same underlying event, so content.js can
+		// match this payload to exactly the event it describes, not merely to one of its type.
+		document.dispatchEvent(new CustomEvent(RELAY_EVENT, { detail: { type: event.type, timeStamp: event.timeStamp, payload } }));
 	};
 
 	core.htmxEvents.forEach((name) => {
