@@ -29,9 +29,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fires, cut at 4,000 characters with a note of how much was left out. A swap's after-swap and
   after-settle entries show the target's markup before and after the swap, paired by its id, so
   the two differ when htmx changed it; before, "After" always equalled "Before" and neither showed
-  markup. An element htmx changed between two occurrences of an event is a new entry rather than a
-  fold. An event whose element failed to serialize now reaches the panel with a "Snapshot
-  unavailable" line instead of being dropped.
+  markup. Repeats of an event fold only when their displayed snapshot matches too, so a swap that
+  changed the target (even when the event fires on an unchanged button, as on htmx 4) is a new
+  entry rather than a fold. An event whose element failed to serialize now reaches the panel with
+  a "Snapshot unavailable" line instead of being dropped.
 
 ### Changed
 
