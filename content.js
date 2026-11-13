@@ -196,7 +196,9 @@
 			if (this.isContextInvalidated) return;
 			outbox.push({ attempts: 0, message });
 			if (outbox.length > MAX_OUTBOX) {
-				outbox.shift();
+				// Drop the oldest UNSENT message. The head may be in flight; it stays until its
+				// own callback settles it (Roger #46327).
+				outbox.splice(this.isSending ? 1 : 0, 1);
 				if (!this.hasWarnedOutboxFull) {
 					this.hasWarnedOutboxFull = true;
 					console.warn('htmx-debugger: the background script is not keeping up; the oldest unsent events were dropped.');
@@ -221,11 +223,16 @@
 			const entry = outbox[0];
 			entry.attempts++;
 			this.isSending = true;
+			// A settled message removes itself by identity, never "whatever is first now".
+			const remove = () => {
+				const index = outbox.indexOf(entry);
+				if (index !== -1) outbox.splice(index, 1);
+			};
 
 			const settle = (error) => {
 				this.isSending = false;
 				if (!error) {
-					outbox.shift();
+					remove();
 					this.pumpOutbox();
 					return;
 				}
@@ -235,7 +242,7 @@
 				}
 				if (this.isCloneError(error)) {
 					// It would fail the same way again, so it is dropped (see reportCloneFailure).
-					outbox.shift();
+					remove();
 					this.reportCloneFailure(error);
 					this.pumpOutbox();
 					return;
@@ -243,7 +250,7 @@
 				// Transient: keep it at the head, confirm the connection, then retry. Only a
 				// message that keeps failing is given up and reported.
 				if (entry.attempts >= MAX_SEND_ATTEMPTS) {
-					outbox.shift();
+					remove();
 					this.handleError(new Error(`Message dropped after ${entry.attempts} attempts: ${error.message || error}`));
 				}
 				this.isConnected = false;

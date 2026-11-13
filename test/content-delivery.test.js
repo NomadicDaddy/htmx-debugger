@@ -25,6 +25,8 @@ async function mount() {
 	const listeners = new Map();
 	const documentListeners = new Map();
 	const delivered = [];
+	const deliveredTimes = [];
+	const held = [];
 	const timers = [];
 	const state = { failNext: false, lastError: undefined };
 	const chrome = {
@@ -36,10 +38,27 @@ async function mount() {
 			},
 			// Like Chrome: the callback runs later, and lastError is set only while it runs.
 			sendMessage(message, callback) {
+				// hold: keep the send unanswered until releaseNext(), like a worker that hasn't
+				// replied yet. It counts as delivered only if it is answered without an error.
+				if (state.hold && message.type === 'HTMX_EVENT') {
+					held.push((ok) => {
+						if (ok) deliveredTimes.push(message.data.eventTime);
+						state.lastError = ok ? undefined : { message: 'Could not establish connection. Receiving end does not exist.' };
+						try {
+							callback?.();
+						} finally {
+							state.lastError = undefined;
+						}
+					});
+					return;
+				}
 				const failAlways = message.type === 'HTMX_EVENT' && message.data.type === state.failAlways;
 				const fail = failAlways || (message.type === 'HTMX_EVENT' && state.failNext);
 				if (fail && !failAlways) state.failNext = false;
-				if (!fail && message.type === 'HTMX_EVENT') delivered.push(message.data.type);
+				if (!fail && message.type === 'HTMX_EVENT') {
+					delivered.push(message.data.type);
+					deliveredTimes.push(message.data.eventTime);
+				}
 				globalThis.queueMicrotask(() => {
 					state.lastError = fail ? { message: 'The message port closed before a response was received.' } : undefined;
 					try {
@@ -77,7 +96,21 @@ async function mount() {
 	runInContext(source, context);
 	documentListeners.get('DOMContentLoaded')();
 	await new Promise((resolve) => setImmediate(resolve));
-	const fire = (type) => listeners.get(type)({ type, timeStamp: Math.random() * 1000, target: new TestElement(), detail: {} });
+	const fire = (type, timeStamp = Math.random() * 1000) => listeners.get(type)({ type, timeStamp, target: new TestElement(), detail: {} });
+	// Answer the held sends one at a time, as the worker would, until none are left.
+	// failFirst answers the first held send with an error; a retry it schedules is run too.
+	const releaseAll = async ({ failFirst = false } = {}) => {
+		let first = true;
+		for (let step = 0; step < 5000 && (held.length || timers.length); step++) {
+			if (held.length) {
+				held.shift()(!(failFirst && first));
+				first = false;
+			} else {
+				for (const cb of timers.splice(0, 1)) cb();
+			}
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+	};
 	// The periodic connection check re-arms itself, so run a bounded number of rounds.
 	const runTimers = async () => {
 		for (let round = 0; round < 5; round++) {
@@ -86,7 +119,7 @@ async function mount() {
 			await new Promise((resolve) => setImmediate(resolve));
 		}
 	};
-	return { fire, delivered, state, runTimers };
+	return { fire, delivered, deliveredTimes, state, runTimers, releaseAll };
 }
 
 test('a transient send failure loses no later events; they arrive once the connection is back', async () => {
@@ -113,4 +146,30 @@ test('a message that keeps failing is given up after three attempts, and the res
 	for (const type of ['htmx:config:request', 'htmx:before:request', 'htmx:after:request']) fire(type);
 	await runTimers();
 	expect(delivered).toEqual(['htmx:config:request', 'htmx:after:request']);
+});
+
+// Roger #46327: with one send in flight and the outbox full, eviction must drop the oldest UNSENT
+// message, and the in-flight one must still settle itself, losing nothing else.
+test('outbox overflow drops the oldest unsent message, never the one in flight', async () => {
+	const { fire, deliveredTimes, state, releaseAll } = await mount();
+	state.hold = true;
+	// Event 0 goes in flight and is held; events 1..500 queue behind it; event 500 overflows
+	// the 500-message outbox, so event 1 (the oldest unsent) is the one dropped.
+	for (let i = 0; i <= 500; i++) fire('htmx:after:request', i);
+	expect(deliveredTimes).toEqual([]);
+	await releaseAll();
+	const expected = [0];
+	for (let i = 2; i <= 500; i++) expected.push(i);
+	expect(deliveredTimes).toEqual(expected);
+});
+
+test('an in-flight send that fails after an overflow is still retried, not lost', async () => {
+	const { fire, deliveredTimes, state, releaseAll } = await mount();
+	state.hold = true;
+	for (let i = 0; i <= 500; i++) fire('htmx:after:request', i);
+	// Event 0's send fails; it must stay at the head and be retried, then the rest follow.
+	await releaseAll({ failFirst: true });
+	const expected = [0];
+	for (let i = 2; i <= 500; i++) expected.push(i);
+	expect(deliveredTimes).toEqual(expected);
 });
