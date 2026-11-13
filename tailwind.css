@@ -79,7 +79,11 @@
 	.group-header::before,
 	.event-header::before,
 	.full-data-toggle::before {
+		/* Decorative: the empty alternative text keeps the arrow out of each button's accessible
+		name, where it would be read before every disclosure. The plain value is for browsers
+		without alternative text for content. */
 		content: '▶';
+		content: '▶' / '';
 		@apply mr-2 inline-block transition-transform duration-300;
 	}
 

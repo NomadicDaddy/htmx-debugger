@@ -9,6 +9,7 @@ import { createContext, runInContext } from 'node:vm';
 // expansion are checked to survive incoming events.
 const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
+const shippedCss = readFileSync(new URL('../output.css', import.meta.url), 'utf8');
 
 class FakeElement {
 	constructor(document, tagName) {
@@ -270,4 +271,14 @@ test('each diagnostic, repeats and quick successors included, is its own announc
 	expect(announced().length).toBe(10);
 	expect(announced()[0]).toBe('Error [background]: e3');
 	expect(announced().at(-1)).toBe('Error [background]: e12');
+});
+
+// The disclosure arrow is CSS ::before content, which browsers fold into a button's accessible
+// name, so a screen reader read "▶" before every disclosure (b4f74f6 panel check). The shipped
+// stylesheet gives it empty alternative text after the plain fallback.
+test('the shipped disclosure arrow carries empty alternative text', () => {
+	const plain = shippedCss.indexOf("content: '▶';");
+	const withAlt = shippedCss.indexOf("content: '▶' / '';");
+	expect(plain).not.toBe(-1);
+	expect(withAlt).toBeGreaterThan(plain);
 });

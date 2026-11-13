@@ -383,6 +383,7 @@
 	.event-header:before,
 	.full-data-toggle:before {
 		content: '▶';
+		content: '▶' / '';
 		margin-right: calc(var(--spacing) * 2);
 		transition-property: transform, translate, scale, rotate;
 		transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
