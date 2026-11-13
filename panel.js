@@ -435,8 +435,25 @@ document.addEventListener('DOMContentLoaded', function () {
 // and clearing then wiped a request in flight: its first events and its start time
 // (remediation-20261113-htmx4-first-request-untimed-in-native-panel). So the panel clears only
 // when the inspected document changed, which its performance.timeOrigin tells; an unreadable
-// origin counts as a change. The check is asynchronous, so a reload clears only the entries that
-// existed when it fired, keeping the new page's events that arrive in between.
+// origin counts as a change. The check is asynchronous, and everything stays live while it runs,
+// so a request that ends during it is still timed. A reload then removes only what existed when
+// it fired: the store's entries, and the request starts and before-swap markup not written again
+// since, so a new page's request that starts during the check keeps its start (Morticia #46785).
+const pendingNavigationChecks = new Set();
+
+// A map Clear replaced during the check is new, so a check has no record of it and leaves it be.
+function noteNavigationWrite(map, key) {
+	for (const check of pendingNavigationChecks) check.written.get(map)?.add(key);
+}
+
+function forgetStale(map, check) {
+	const written = check.written.get(map);
+	if (!written) return;
+	for (const key of check.snapshot.get(map)) {
+		if (!written.has(key)) map.delete(key);
+	}
+}
+
 function readDocumentOrigin() {
 	return new Promise((resolve) => {
 		chrome.devtools.inspectedWindow.eval('performance.timeOrigin', (result, exception) => {
@@ -447,20 +464,43 @@ function readDocumentOrigin() {
 let documentOrigin = readDocumentOrigin();
 
 chrome.devtools.network.onNavigated.addListener(function () {
-	const stale = new Set(Object.values(eventGroups).flat());
+	// Each old entry with its occurrence count: a new page's event can fold into an old entry.
+	const stale = new Map(
+		Object.values(eventGroups)
+			.flat()
+			.map((entry) => [entry, entry.timestamps.length])
+	);
+	const check = {
+		snapshot: new Map([
+			[requestStarts, [...requestStarts.keys()]],
+			[beforeSwapMarkup, [...beforeSwapMarkup.keys()]],
+		]),
+		written: new Map([
+			[requestStarts, new Set()],
+			[beforeSwapMarkup, new Set()],
+		]),
+	};
+	pendingNavigationChecks.add(check);
 	const before = documentOrigin;
 	documentOrigin = readDocumentOrigin();
 	Promise.all([before, documentOrigin]).then(([previous, current]) => {
+		pendingNavigationChecks.delete(check);
 		if (previous !== null && previous === current) return;
 		console.log('Page reloaded, reinitializing htmx-debugger');
 		const kept = {};
 		for (const [groupName, events] of Object.entries(eventGroups)) {
-			const fresh = events.filter((entry) => !stale.has(entry));
+			const fresh = events.filter((entry) => {
+				if (!stale.has(entry)) return true;
+				const occurrences = stale.get(entry);
+				if (entry.timestamps.length === occurrences) return false;
+				entry.timestamps = entry.timestamps.slice(occurrences);
+				return true;
+			});
 			if (fresh.length > 0) kept[groupName] = fresh;
 		}
 		eventGroups = kept;
-		beforeSwapMarkup = new Map();
-		requestStarts = new Map();
+		forgetStale(requestStarts, check);
+		forgetStale(beforeSwapMarkup, check);
 		updateDebugInfo();
 		addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-500');
 		initializePanel();
@@ -555,6 +595,7 @@ function timeRequest(entry, event) {
 	const key = `${event.targetKey} ${entry.request.verb ?? ''} ${entry.request.path ?? ''}`;
 	if (REQUEST_START_TYPES.includes(entry.type)) {
 		requestStarts.set(key, event.eventTime);
+		noteNavigationWrite(requestStarts, key);
 	} else if (REQUEST_END_TYPES.includes(entry.type) && requestStarts.has(key)) {
 		const duration = Math.round(event.eventTime - requestStarts.get(key));
 		requestStarts.delete(key);
@@ -655,6 +696,7 @@ function pairSwapSnapshot(entry, info) {
 	const key = `${info.tagName}#${id}`;
 	if (BEFORE_SWAP_TYPES.includes(entry.type)) {
 		beforeSwapMarkup.set(key, entry.snapshot.markup);
+		noteNavigationWrite(beforeSwapMarkup, key);
 	} else if (AFTER_SWAP_TYPES.includes(entry.type) && beforeSwapMarkup.has(key)) {
 		entry.beforeSwap = beforeSwapMarkup.get(key);
 	}

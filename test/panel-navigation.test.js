@@ -62,17 +62,41 @@ test('onNavigated for the same document leaves a request in flight whole and tim
 	expect(runInContext('__inits', context)).toBe(0);
 });
 
-test('a reload clears the old page and keeps the new page events that arrive during the check', async () => {
+test('a request that ends during a same-document check is still timed', async () => {
+	const { context, page } = loadPanel();
+	await settle();
+	context.handlePanelMessage(event('htmx:before:request', 100));
+	page.navigated('http://127.0.0.1/');
+	context.handlePanelMessage(event('htmx:after:request', 140));
+	await settle();
+	expect(runInContext('eventGroups.get[1].request.duration', context)).toBe(40);
+});
+
+test('a reload drops the old page and times a new-page request that starts during the check', async () => {
+	const { context, page } = loadPanel();
+	await settle();
+	context.handlePanelMessage(event('htmx:config:request', 90));
+	context.handlePanelMessage(event('htmx:before:request', 100));
+	page.origin = 2000;
+	page.navigated('http://127.0.0.1/');
+	context.handlePanelMessage(event('htmx:before:request', 5));
+	await settle();
+	context.handlePanelMessage(event('htmx:after:request', 30));
+	expect(stored(context)).toEqual(['htmx:before:request', 'htmx:after:request']);
+	expect(runInContext('eventGroups.get[0].timestamps.length', context)).toBe(1);
+	expect(runInContext('eventGroups.get[1].request.duration', context)).toBe(25);
+	expect(runInContext('__inits', context)).toBe(1);
+});
+
+test('a reload forgets an old request start that nothing rewrote', async () => {
 	const { context, page } = loadPanel();
 	await settle();
 	context.handlePanelMessage(event('htmx:before:request', 100));
 	page.origin = 2000;
 	page.navigated('http://127.0.0.1/');
-	context.handlePanelMessage(event('htmx:config:request', 5));
 	await settle();
-	expect(stored(context)).toEqual(['htmx:config:request']);
+	expect(stored(context)).toEqual([]);
 	expect(runInContext('requestStarts.size', context)).toBe(0);
-	expect(runInContext('__inits', context)).toBe(1);
 });
 
 test('an unreadable document origin counts as a change', async () => {
