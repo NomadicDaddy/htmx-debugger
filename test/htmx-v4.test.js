@@ -55,15 +55,19 @@ async function mountContentScript() {
 		Element: TestElement,
 		Event: globalThis.Event,
 		Response: globalThis.Response,
-		queueMicrotask: globalThis.queueMicrotask,
+		queueMicrotask: (callback) => {
+			microtasks.count++;
+			globalThis.queueMicrotask(callback);
+		},
 		setTimeout() {},
 	});
+	const microtasks = { count: 0 };
 	runInContext(coreSource, context);
 	runInContext(source, context);
 	documentListeners.get('DOMContentLoaded')();
 	await new Promise((resolve) => setImmediate(resolve));
 	const relay = (type, payload, timeStamp = 10) => documentListeners.get(RELAY_EVENT)({ detail: { type, timeStamp, payload } });
-	return { listeners, messages, relay, context, target: new TestElement() };
+	return { listeners, messages, relay, context, microtasks, target: new TestElement() };
 }
 
 test('captures the released htmx 4.0.1 final swap event name', async () => {
@@ -237,4 +241,33 @@ test('page-capture relays plain values for a detail that cannot cross worlds', (
 	expect(payload.xhr.status).toBe(200);
 	expect(payload.responseHeaders['x-probe']).toBe('yes');
 	expect(() => globalThis.structuredClone(payload)).not.toThrow();
+});
+
+// Roger #45690: a page can dispatch any number of relays with distinct timestamps in one task.
+test('bounds pending relays and schedules one cleanup per task', async () => {
+	const { listeners, messages, relay, microtasks, target } = await mountContentScript();
+	const before = microtasks.count;
+	for (let i = 0; i < 5000; i++) relay('htmx:load', { detail: { flood: i } }, 1000 + i);
+	expect(microtasks.count - before).toBe(1);
+	// Past the cap a new relay is refused: its event gets no detail, never another's.
+	relay('htmx:load', { detail: { marker: 'late' } }, 99999);
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 99999, target, detail: null });
+	expect(messages.filter((message) => message.type === 'HTMX_EVENT')[0].data.detail).toBe(null);
+	// An early flooded relay that fit under the cap still matches only its own event.
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 1003, target, detail: null });
+	expect(messages.filter((message) => message.type === 'HTMX_EVENT')[1].data.detail.flood).toBe(3);
+	// The task's cleanup clears everything; the next task relays normally again.
+	await new Promise((resolve) => setImmediate(resolve));
+	relay('htmx:load', { detail: { marker: 'next task' } }, 1004);
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 1004, target, detail: null });
+	expect(messages.filter((message) => message.type === 'HTMX_EVENT')[2].data.detail.marker).toBe('next task');
+});
+
+test('a third relay under one key keeps it ambiguous', async () => {
+	const { listeners, messages, relay, target } = await mountContentScript();
+	relay('htmx:load', { detail: { marker: 'a' } }, 40);
+	relay('htmx:load', { detail: { marker: 'b' } }, 40);
+	relay('htmx:load', { detail: { marker: 'c' } }, 40);
+	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 40, target, detail: null });
+	expect(messages.find((message) => message.type === 'HTMX_EVENT')?.data.detail).toBe(null);
 });

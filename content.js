@@ -19,6 +19,9 @@
 	// shape too: only these fields are taken, and nothing larger than page-capture.js would send.
 	const RELAY_FIELDS = ['detail', 'xhr', 'responseHeaders'];
 	const MAX_RELAY_CHARS = 256 * 1024;
+	// Relays waiting for their event within one task. Real nesting is a handful deep.
+	const MAX_PENDING_RELAYS = 64;
+	let cleanupScheduled = false;
 
 	const htmxDebugger = {
 		isConnected: false,
@@ -452,15 +455,27 @@
 		const payload = acceptRelayPayload(relay.payload);
 		if (!payload) return;
 		const key = relayKey(relay.type, relay.timeStamp);
-		const entries = relayed.get(key) ?? [];
-		entries.push(payload);
-		relayed.set(key, entries);
-		// Relay and log happen inside one synchronous dispatch. A payload still here once that
-		// dispatch's task ends belongs to an event that never reached document.body (one fired on
-		// document itself, say), and is dropped so the map cannot grow.
-		queueMicrotask(() => {
-			relayed.delete(key);
-		});
+		const entries = relayed.get(key);
+		if (entries) {
+			// A second relay under one key makes it ambiguous; takeRelayed then uses neither.
+			if (entries.length < 2) entries.push(payload);
+		} else {
+			// A page can dispatch relay events itself, as many as it likes in one task. Past the
+			// cap a new relay is refused, never evicting an older one, so a flood can only cost an
+			// event its detail and can never hand it another's (Roger #45690).
+			if (relayed.size >= MAX_PENDING_RELAYS) return;
+			relayed.set(key, [payload]);
+		}
+		// Relay and log happen inside one synchronous dispatch, so anything still pending when
+		// the task ends belongs to an event that never reached document.body. One cleanup per task
+		// clears it all; a per-relay cleanup could grow without bound and delete a newer entry.
+		if (!cleanupScheduled) {
+			cleanupScheduled = true;
+			queueMicrotask(() => {
+				relayed.clear();
+				cleanupScheduled = false;
+			});
+		}
 	});
 
 	function initializeDebugger() {
