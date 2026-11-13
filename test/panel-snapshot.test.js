@@ -111,3 +111,31 @@ test('a target that failed to serialize reaches the panel with a readable line',
 		unavailable: 'Snapshot unavailable: no markup was captured for this element',
 	});
 });
+
+// Roger #45776: on htmx 4, after:swap fires on the button while ctx.target is #out. Two swaps from
+// the same unchanged button and the same request, with different #out markup, must stay separate.
+test('htmx 4 repeats on one button with different swap-target markup keep separate entries', () => {
+	const context = loadPanel();
+	const button = { tagName: 'BUTTON', id: 'get', className: '', attributes: [], markup: '<button id="get">GET</button>' };
+	const out = (markup) => ({ tagName: 'DIV', id: 'out', className: '', attributes: [], markup });
+	const detail = { ctx: { request: { method: 'GET', action: '/fragment/get' } } };
+	const swap = (type, markup) => context.handleHtmxEvent({ type, target: button, swapTarget: out(markup), detail });
+	swap('htmx:before:swap', '<div id="out">empty</div>');
+	swap('htmx:after:swap', '<div id="out"><p>1</p></div>');
+	swap('htmx:before:swap', '<div id="out"><p>1</p></div>');
+	swap('htmx:after:swap', '<div id="out"><p>2</p></div>');
+	swap('htmx:before:swap', '<div id="out"><p>2</p></div>');
+	swap('htmx:after:swap', '<div id="out"><p>2</p></div>');
+	const after = runInContext('eventGroups', context).get.filter((e) => e.type === 'htmx:after:swap');
+	expect(after.map((e) => [e.beforeSwap, e.snapshot.markup])).toEqual([
+		['<div id="out">empty</div>', '<div id="out"><p>1</p></div>'],
+		['<div id="out"><p>1</p></div>', '<div id="out"><p>2</p></div>'],
+		['<div id="out"><p>2</p></div>', '<div id="out"><p>2</p></div>'],
+	]);
+	// A true repeat (same Before and After) still folds.
+	swap('htmx:before:swap', '<div id="out"><p>2</p></div>');
+	swap('htmx:after:swap', '<div id="out"><p>2</p></div>');
+	const folded = runInContext('eventGroups', context).get.filter((e) => e.type === 'htmx:after:swap');
+	expect(folded).toHaveLength(3);
+	expect(folded[2].timestamps).toHaveLength(2);
+});

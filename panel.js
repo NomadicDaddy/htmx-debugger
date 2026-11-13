@@ -476,11 +476,18 @@ function handleHtmxEvent(event) {
 	// request (verb and path) is part of that identity: a GET and a POST that both update #out are
 	// different requests and keep separate entries, so each one's details stay inspectable, and a
 	// folded entry's Request section and Full Event Data both describe its first occurrence (Roger
-	// #45711). The target includes its captured markup, so an element htmx changed between two
-	// occurrences is a new entry rather than a fold that would hide one of them.
+	// #45711). The snapshot the entry displays is part of it too: its markup, or the swap target's
+	// Before and After, which on htmx 4 belong to #out while the event fires on an unchanged button.
+	// An occurrence whose snapshot differs is a new entry rather than a fold that would hide it
+	// (Roger #45776).
 	const requestKey = (entry) => (entry.request ? `${entry.request.verb ?? ''} ${entry.request.path ?? ''}` : '');
+	const snapshotKey = (entry) => JSON.stringify([entry.snapshot, entry.beforeSwap ?? null]);
 	let existingEvent = eventGroups[groupName].find(
-		(e) => e.type === normalizedEvent.type && JSON.stringify(e.target) === JSON.stringify(normalizedEvent.target) && requestKey(e) === requestKey(normalizedEvent)
+		(e) =>
+			e.type === normalizedEvent.type &&
+			JSON.stringify(e.target) === JSON.stringify(normalizedEvent.target) &&
+			requestKey(e) === requestKey(normalizedEvent) &&
+			snapshotKey(e) === snapshotKey(normalizedEvent)
 	);
 
 	if (existingEvent) {
