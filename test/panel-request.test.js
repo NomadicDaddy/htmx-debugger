@@ -12,7 +12,7 @@ function loadPanel() {
 	const inert = { addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} } };
 	const context = createContext({
 		chrome: {
-			devtools: { inspectedWindow: { tabId: 1 }, network: { onNavigated: { addListener() {} } } },
+			devtools: { inspectedWindow: { tabId: 1, eval: (expression, callback) => callback(1) }, network: { onNavigated: { addListener() {} } } },
 			runtime: { connect: () => ({ onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, postMessage() {} }) },
 		},
 		console: { log() {}, warn() {}, error() {} },

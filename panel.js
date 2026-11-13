@@ -431,14 +431,40 @@ document.addEventListener('DOMContentLoaded', function () {
 	setInterval(verifyConnection, 30000); // Check every 30 seconds
 });
 
-// Handle page reloads
+// Page reloads. onNavigated also fires for the page the panel opened on, a moment after it opens,
+// and clearing then wiped a request in flight: its first events and its start time
+// (remediation-20261113-htmx4-first-request-untimed-in-native-panel). So the panel clears only
+// when the inspected document changed, which its performance.timeOrigin tells; an unreadable
+// origin counts as a change. The check is asynchronous, so a reload clears only the entries that
+// existed when it fired, keeping the new page's events that arrive in between.
+function readDocumentOrigin() {
+	return new Promise((resolve) => {
+		chrome.devtools.inspectedWindow.eval('performance.timeOrigin', (result, exception) => {
+			resolve(exception || typeof result !== 'number' ? null : result);
+		});
+	});
+}
+let documentOrigin = readDocumentOrigin();
+
 chrome.devtools.network.onNavigated.addListener(function () {
-	console.log('Page reloaded, reinitializing htmx-debugger');
-	addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-500');
-	eventGroups = {};
-	beforeSwapMarkup = new Map();
-	requestStarts = new Map();
-	initializePanel();
+	const stale = new Set(Object.values(eventGroups).flat());
+	const before = documentOrigin;
+	documentOrigin = readDocumentOrigin();
+	Promise.all([before, documentOrigin]).then(([previous, current]) => {
+		if (previous !== null && previous === current) return;
+		console.log('Page reloaded, reinitializing htmx-debugger');
+		const kept = {};
+		for (const [groupName, events] of Object.entries(eventGroups)) {
+			const fresh = events.filter((entry) => !stale.has(entry));
+			if (fresh.length > 0) kept[groupName] = fresh;
+		}
+		eventGroups = kept;
+		beforeSwapMarkup = new Map();
+		requestStarts = new Map();
+		updateDebugInfo();
+		addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-500');
+		initializePanel();
+	});
 });
 
 // Add configurable option to suppress empty events

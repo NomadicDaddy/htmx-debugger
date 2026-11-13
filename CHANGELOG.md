@@ -43,13 +43,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a "Snapshot unavailable" line instead of being dropped.
 - Events are no longer lost when a message to the background fails for a moment, for example
   while its service worker restarts. Before, one failed send dropped every event after it until
-  the connection was checked again, and the failed one was never retried; in real DevTools an
-  htmx 4 page's first request reached the panel with only its `htmx:finally:request` event and so
-  showed no duration. Messages now go out in order, one at a time, and a failed one is retried
-  after the connection is confirmed (a message that fails three times is dropped and reported).
+  the connection was checked again, and the failed one was never retried. Messages now go out in
+  order, one at a time, and a failed one is retried after the connection is confirmed (a message
+  that fails three times is dropped and reported).
 - The panel header no longer says "Disconnected" while events are arriving. Any message from the
   background now marks the panel connected, and the background sends its first heartbeat as soon
   as the panel connects instead of 5 seconds later.
+- The first request after opening the panel keeps all its events and its duration. Chrome reports
+  a navigation for the page the panel opened on a moment after it opens, and the panel used to
+  clear itself then, often in the middle of that request, so an htmx 4 page's first request lost
+  its opening events and showed no duration. The panel now clears only when the page itself was
+  reloaded or replaced, and a reload keeps the new page's events that arrive while it checks.
 
 ### Changed
 
