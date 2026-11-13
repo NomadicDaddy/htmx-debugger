@@ -39,21 +39,18 @@ globalThis.__htmxDebuggerPanelA11y = (() => {
 		match?.focus();
 	}
 
-	// Diagnostics go to one polite live region, never the event list, which changes too often to
-	// be live. The region is emptied, and the message is written ANNOUNCE_DELAY_MS later: emptying
-	// and refilling it in one task can leave no change for a screen reader to speak, so a repeated
-	// message would be silent (Morticia #47876). A newer message replaces one still waiting.
-	const ANNOUNCE_DELAY_MS = 100;
-	let pendingAnnouncement = null;
+	// Diagnostics go to one polite log region, never the event list, which changes too often to be
+	// live. Each message is appended as its own line, so every one is spoken in order: a repeat is a
+	// new line rather than unchanged text (Morticia #47876), and a second message close behind the
+	// first never replaces it (Roger #47903). Only the newest MAX_ANNOUNCEMENTS lines are kept.
+	const MAX_ANNOUNCEMENTS = 10;
 	function announce(message) {
 		const region = document.getElementById('panel-announcer');
 		if (!region) return;
-		clearTimeout(pendingAnnouncement);
-		region.textContent = '';
-		pendingAnnouncement = setTimeout(() => {
-			pendingAnnouncement = null;
-			region.textContent = message;
-		}, ANNOUNCE_DELAY_MS);
+		const line = document.createElement('p');
+		line.textContent = message;
+		region.appendChild(line);
+		while (region.children.length > MAX_ANNOUNCEMENTS) region.removeChild(region.children[0]);
 	}
 
 	// Clear asks twice: the first press arms it for CLEAR_CONFIRM_MS and says so, the second clears.

@@ -52,6 +52,11 @@ class FakeElement {
 		this.children.push(child);
 		return child;
 	}
+	removeChild(child) {
+		this.children.splice(this.children.indexOf(child), 1);
+		child.parentElement = null;
+		return child;
+	}
 	setAttribute(name, value) {
 		this.attributes.set(name, String(value));
 	}
@@ -141,16 +146,10 @@ function loadPanel() {
 	});
 	runInContext(a11ySource, context);
 	runInContext(panelSource, context);
-	// What the announcer says once its pending message is written.
-	const spoken = () => {
-		const due = timers.filter((timer) => timer.ms === 100);
-		due.forEach((timer) => {
-			timers.splice(timers.indexOf(timer), 1);
-			timer.callback();
-		});
-		return byId['panel-announcer'].textContent;
-	};
-	return { context, document, byId, timers, spoken };
+	// The announcer's lines, oldest first, and its newest.
+	const announced = () => byId['panel-announcer'].children.map((line) => line.textContent);
+	const spoken = () => announced().at(-1);
+	return { context, document, byId, timers, announced, spoken };
 }
 
 const target = (id) => ({ tagName: 'P', id, className: '', attributes: [], markup: `<p id="${id}"></p>` });
@@ -259,17 +258,16 @@ test('diagnostics are announced, and an unchanged connection status is not re-an
 	expect(spoken()).toBe('Error [background]: boom');
 });
 
-// Morticia #47876: emptying and refilling the region in one task leaves no change to speak, so a
-// repeated message must clear the region first and write itself back only after a delay.
-test('a repeated diagnostic empties the announcer before saying it again', () => {
-	const { context, byId, spoken } = loadPanel();
+// Morticia #47876 and Roger #47903: every diagnostic line is announced in order. A repeat is a new
+// line, a second message close behind the first never replaces it, and only the newest 10 stay.
+test('each diagnostic, repeats and quick successors included, is its own announced line', () => {
+	const { context, announced } = loadPanel();
 	context.handlePanelMessage({ type: 'ERROR', error: 'boom' });
-	expect(byId['panel-announcer'].textContent).toBe('');
-	expect(spoken()).toBe('Error [background]: boom');
 	context.handlePanelMessage({ type: 'ERROR', error: 'boom' });
-	expect(byId['panel-announcer'].textContent).toBe('');
-	expect(spoken()).toBe('Error [background]: boom');
-	context.handlePanelMessage({ type: 'ERROR', error: 'first' });
-	context.handlePanelMessage({ type: 'ERROR', error: 'second' });
-	expect(spoken()).toBe('Error [background]: second');
+	context.addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-800');
+	expect(announced()).toEqual(['Error [background]: boom', 'Error [background]: boom', 'Page reloaded. Waiting for new htmx events...']);
+	for (let i = 1; i <= 12; i++) context.handlePanelMessage({ type: 'ERROR', error: `e${i}` });
+	expect(announced().length).toBe(10);
+	expect(announced()[0]).toBe('Error [background]: e3');
+	expect(announced().at(-1)).toBe('Error [background]: e12');
 });

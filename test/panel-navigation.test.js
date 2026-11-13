@@ -11,7 +11,7 @@ const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'u
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 function loadPanel() {
-	const inert = { addEventListener() {}, appendChild() {}, classList: { add() {}, remove() {}, toggle() {} } };
+	const inert = { addEventListener() {}, appendChild() {}, children: [], classList: { add() {}, remove() {}, toggle() {} } };
 	const page = { origin: 1000, navigated: null };
 	const context = createContext({
 		chrome: {
