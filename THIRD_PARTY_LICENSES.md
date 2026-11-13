@@ -1,9 +1,9 @@
 # Third-party license in the extension archives
 
-The extension's `output.css` is generated with Tailwind CSS 4.3.4. The Tailwind build tools and
+The extension's `output.css` is generated with Tailwind CSS 4.3.5. The Tailwind build tools and
 other development dependencies are not included in the Chrome or Firefox archives.
 
-## Tailwind CSS 4.3.4
+## Tailwind CSS 4.3.5
 
 MIT License
 
