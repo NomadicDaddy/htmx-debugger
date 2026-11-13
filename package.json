@@ -32,7 +32,7 @@
 		"tailwindcss": "4.3.5"
 	},
 	"peerDependencies": {
-		"htmx.org": "^2.0.11 || >=4.0.0-beta6 <5"
+		"htmx.org": ">=4.0.0-beta6 <5 || ^2.0.11"
 	},
 	"repository": {
 		"type": "git",

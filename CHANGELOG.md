@@ -66,6 +66,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The Chrome build now requires Chrome 111 or later (was 88), the first version that can run a
   content script in the page's world.
 - The stylesheet is built with Tailwind CSS 4.3.5 (was 4.3.4).
+- Development uses htmx 4 again: the htmx peer range now lists htmx 4 first
+  (`>=4.0.0-beta6 <5 || ^2.0.11`), so installs resolve htmx 4.0.1 instead of 2.0.11. htmx 2 pages
+  are still supported. The extension doesn't bundle htmx, so the published build is unchanged.
 
 ## [1.2.2] - 2026-11-04
 
