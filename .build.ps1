@@ -10,6 +10,8 @@ if ($LASTEXITCODE -ne 0) { throw 'bun install --frozen-lockfile failed' }
 '# build steps'
 bun run lint
 if ($LASTEXITCODE -ne 0) { throw 'bun run lint failed' }
+bun run test
+if ($LASTEXITCODE -ne 0) { throw 'bun run test failed' }
 bun run css
 if ($LASTEXITCODE -ne 0) { throw 'bun run css failed' }
 bun run format
