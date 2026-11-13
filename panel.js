@@ -509,7 +509,9 @@ function handleHtmxEvent(event) {
 // A request's duration: from its before-request event to its after-request event on the same
 // element with the same verb and path, measured on the events' own high-resolution times. Shown
 // on the after-request entry in whole milliseconds. An after-request with no matching start, or
-// events without a time, gets no duration.
+// events without a time, gets no duration. "The same element" is the content script's per-element
+// key, which tells apart elements whose serialized info is identical (two id-less buttons, Roger
+// #45787). Without that key, only an element with an id is timed.
 const REQUEST_START_TYPES = ['htmx:beforeRequest', 'htmx:before:request'];
 const REQUEST_END_TYPES = ['htmx:afterRequest', 'htmx:after:request'];
 let requestStarts = new Map();
@@ -517,7 +519,11 @@ let requestStarts = new Map();
 function timeRequest(entry, event) {
 	if (!entry.request || typeof event.eventTime !== 'number') return;
 	const target = entry.target && typeof entry.target === 'object' ? entry.target : {};
-	const key = `${target.tagName ?? ''}#${target.id ?? ''} ${entry.request.verb ?? ''} ${entry.request.path ?? ''}`;
+	let element = null;
+	if (typeof event.targetKey === 'number') element = `key:${event.targetKey}`;
+	else if (typeof target.id === 'string' && target.id !== '') element = `id:${target.tagName ?? ''}#${target.id}`;
+	if (element === null) return;
+	const key = `${element} ${entry.request.verb ?? ''} ${entry.request.path ?? ''}`;
 	if (REQUEST_START_TYPES.includes(entry.type)) {
 		requestStarts.set(key, event.eventTime);
 	} else if (REQUEST_END_TYPES.includes(entry.type) && requestStarts.has(key)) {

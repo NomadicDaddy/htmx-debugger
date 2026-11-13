@@ -15,6 +15,20 @@
 	// #45680). Each key holds a list; more than one entry under a key is ambiguous and yields none.
 	const relayed = new Map();
 	const relayKey = (type, timeStamp) => `${type}|${timeStamp}`;
+	// A stable number per event element for this page, so the panel can tell two elements apart
+	// when their serialized info is identical (two id-less buttons, Roger #45787). Held weakly, so
+	// a removed element does not stay alive.
+	const elementKeys = new WeakMap();
+	let nextElementKey = 1;
+	const elementKey = (element) => {
+		if (!element || (typeof element !== 'object' && typeof element !== 'function')) return null;
+		let key = elementKeys.get(element);
+		if (key === undefined) {
+			key = nextElementKey++;
+			elementKeys.set(element, key);
+		}
+		return key;
+	};
 	// The page can dispatch the relay event itself, so the receiver enforces the bound and the
 	// shape too: only these fields are taken, and nothing larger than page-capture.js would send.
 	const RELAY_FIELDS = ['detail', 'xhr', 'responseHeaders', 'swapTarget'];
@@ -145,6 +159,7 @@
 					timestamp: new Date().toISOString(),
 					// The event's own high-resolution time, for the panel's request durations.
 					eventTime: event.timeStamp,
+					targetKey: elementKey(event.target),
 					target: this.getElementInfo(event.target, true),
 					detail: payload.detail ?? null,
 				};

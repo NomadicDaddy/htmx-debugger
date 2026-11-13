@@ -74,3 +74,23 @@ test('repeated requests each keep their own duration, and an unmatched end gets 
 	untimed.handleHtmxEvent(htmx2('htmx:afterRequest', 'get', 'get', '/a', undefined));
 	expect(afterEntries(untimed, 'get', 'htmx:afterRequest')[0].request.duration).toBe(undefined);
 });
+
+// Roger #45787: two id-less buttons of the same tag making the same request at once. Their
+// serialized info is identical; the content script's per-element key tells them apart.
+test('two id-less buttons with the same concurrent request are timed from their own starts', () => {
+	const context = loadPanel();
+	const anonymous = { tagName: 'BUTTON', id: '', className: '', attributes: [] };
+	const event = (type, targetKey, eventTime) => ({ type, eventTime, targetKey, target: anonymous, detail: { requestConfig: { verb: 'get', path: '/x' } } });
+	context.handleHtmxEvent(event('htmx:beforeRequest', 1, 0));
+	context.handleHtmxEvent(event('htmx:beforeRequest', 2, 5));
+	context.handleHtmxEvent(event('htmx:afterRequest', 2, 15));
+	context.handleHtmxEvent(event('htmx:afterRequest', 1, 40));
+	const ends = afterEntries(context, 'button', 'htmx:afterRequest');
+	expect(ends.map((e) => e.request.duration)).toEqual([10, 40]);
+
+	// Without the key, an id-less element can't be told apart, so it is not timed at all.
+	const keyless = loadPanel();
+	keyless.handleHtmxEvent(event('htmx:beforeRequest', undefined, 0));
+	keyless.handleHtmxEvent(event('htmx:afterRequest', undefined, 15));
+	expect(afterEntries(keyless, 'button', 'htmx:afterRequest')[0].request.duration).toBe(undefined);
+});

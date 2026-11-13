@@ -271,3 +271,18 @@ test('a third relay under one key keeps it ambiguous', async () => {
 	listeners.get('htmx:load')({ type: 'htmx:load', timeStamp: 40, target, detail: null });
 	expect(messages.find((message) => message.type === 'HTMX_EVENT')?.data.detail).toBe(null);
 });
+
+// Roger #45787: the panel times requests per element, so each element gets its own stable key.
+test('each event element gets its own stable key, even when its info is identical', async () => {
+	const { listeners, messages, target } = await mountContentScript();
+	const other = new target.constructor();
+	const fire = (element) => listeners.get('htmx:beforeRequest')({ type: 'htmx:beforeRequest', timeStamp: 1, target: element, detail: {} });
+	fire(target);
+	fire(other);
+	fire(target);
+	const keys = messages.filter((message) => message.type === 'HTMX_EVENT').map((message) => message.data.targetKey);
+	expect(keys).toHaveLength(3);
+	expect(typeof keys[0]).toBe('number');
+	expect(keys[0]).not.toBe(keys[1]);
+	expect(keys[2]).toBe(keys[0]);
+});
