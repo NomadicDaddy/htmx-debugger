@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 
-// remediation-20261009-request-timing-display: each completed request entry shows its duration,
+// devtools-event-panel criterion 18 and htmx-event-capture 20: each completed request shows its duration,
 // from its before-request to its after-request event on the same element, verb and path.
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 

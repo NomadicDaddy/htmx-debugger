@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 
-// remediation-20261009-xhr-details-from-real-fields: the panel reads a request's verb, path, status
+// devtools-event-panel criteria 12-14: the panel reads a request's verb, path, status
 // and response headers from where htmx puts them. The event shapes below are the ones the 11-13
 // live probe captured (D:/applications/htmx-debugger/.aidd/reports/detail-probe/).
 const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');

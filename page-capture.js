@@ -5,8 +5,8 @@
  * The extension's content script lives in an isolated world. A CustomEvent's detail crosses into
  * it only if it can be structured-cloned, and htmx's detail cannot: it holds DOM elements, the
  * XHR or Fetch objects and functions. So content.js saw every htmx event with detail null, and the
- * request path, verb, status and headers never reached the panel (probe 2026-11-13, record
- * remediation-20261113-event-detail-never-reaches-the-content-script).
+ * request path, verb, status and headers never reached the panel (probe 2026-11-13; feature
+ * htmx-event-capture criteria 13 and 14).
  *
  * Here, in the page's world, the same capture-core rules turn each htmx event's detail into plain
  * values. They are handed to content.js on a private event that fires synchronously inside the
