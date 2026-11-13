@@ -441,6 +441,28 @@ document.addEventListener('DOMContentLoaded', function () {
 // since, so a new page's request that starts during the check keeps its start (Morticia #46785).
 const pendingNavigationChecks = new Set();
 
+// Repeats of the same event on the same target fold into one entry. For a request event the
+// request (verb and path) is part of that identity: a GET and a POST that both update #out are
+// different requests and keep separate entries, so each one's details stay inspectable, and a
+// folded entry's Request section and Full Event Data both describe its first occurrence (Roger
+// #45711). The snapshot the entry displays is part of it too: its markup, or the swap target's
+// Before and After, which on htmx 4 belong to #out while the event fires on an unchanged button.
+// An occurrence whose snapshot differs is a new entry rather than a fold that would hide it
+// (Roger #45776). A request's duration is part of it as well, so each timed request keeps its
+// own entry.
+function sameEntry(a, b) {
+	const requestKey = (entry) => (entry.request ? `${entry.request.verb ?? ''} ${entry.request.path ?? ''} ${entry.request.duration ?? ''}` : '');
+	const snapshotKey = (entry) => JSON.stringify([entry.snapshot, entry.beforeSwap ?? null]);
+	return a.type === b.type && JSON.stringify(a.target) === JSON.stringify(b.target) && requestKey(a) === requestKey(b) && snapshotKey(a) === snapshotKey(b);
+}
+
+function heldByNavigationCheck(entry) {
+	for (const check of pendingNavigationChecks) {
+		if (check.stale.has(entry)) return true;
+	}
+	return false;
+}
+
 // A map Clear replaced during the check is new, so a check has no record of it and leaves it be.
 function noteNavigationWrite(map, key) {
 	for (const check of pendingNavigationChecks) check.written.get(map)?.add(key);
@@ -454,6 +476,23 @@ function forgetStale(map, check) {
 	}
 }
 
+// The same document after all: a repeat that arrived during the check becomes the fold into its
+// held twin that it would otherwise have been.
+function foldRepeatsIntoHeldTwins(check) {
+	let merged = false;
+	for (const [groupName, events] of Object.entries(eventGroups)) {
+		eventGroups[groupName] = events.filter((entry) => {
+			if (check.stale.has(entry)) return true;
+			const twin = events.find((e) => check.stale.has(e) && sameEntry(e, entry));
+			if (!twin) return true;
+			twin.timestamps.push(...entry.timestamps);
+			merged = true;
+			return false;
+		});
+	}
+	if (merged) updateDebugInfo();
+}
+
 function readDocumentOrigin() {
 	return new Promise((resolve) => {
 		chrome.devtools.inspectedWindow.eval('performance.timeOrigin', (result, exception) => {
@@ -464,13 +503,8 @@ function readDocumentOrigin() {
 let documentOrigin = readDocumentOrigin();
 
 chrome.devtools.network.onNavigated.addListener(function () {
-	// Each old entry with its occurrence count: a new page's event can fold into an old entry.
-	const stale = new Map(
-		Object.values(eventGroups)
-			.flat()
-			.map((entry) => [entry, entry.timestamps.length])
-	);
 	const check = {
+		stale: new Set(Object.values(eventGroups).flat()),
 		snapshot: new Map([
 			[requestStarts, [...requestStarts.keys()]],
 			[beforeSwapMarkup, [...beforeSwapMarkup.keys()]],
@@ -485,17 +519,14 @@ chrome.devtools.network.onNavigated.addListener(function () {
 	documentOrigin = readDocumentOrigin();
 	Promise.all([before, documentOrigin]).then(([previous, current]) => {
 		pendingNavigationChecks.delete(check);
-		if (previous !== null && previous === current) return;
+		if (previous !== null && previous === current) {
+			foldRepeatsIntoHeldTwins(check);
+			return;
+		}
 		console.log('Page reloaded, reinitializing htmx-debugger');
 		const kept = {};
 		for (const [groupName, events] of Object.entries(eventGroups)) {
-			const fresh = events.filter((entry) => {
-				if (!stale.has(entry)) return true;
-				const occurrences = stale.get(entry);
-				if (entry.timestamps.length === occurrences) return false;
-				entry.timestamps = entry.timestamps.slice(occurrences);
-				return true;
-			});
+			const fresh = events.filter((entry) => !check.stale.has(entry));
 			if (fresh.length > 0) kept[groupName] = fresh;
 		}
 		eventGroups = kept;
@@ -549,24 +580,9 @@ function handleHtmxEvent(event) {
 		eventGroups[groupName] = [];
 	}
 
-	// Repeats of the same event on the same target fold into one entry. For a request event the
-	// request (verb and path) is part of that identity: a GET and a POST that both update #out are
-	// different requests and keep separate entries, so each one's details stay inspectable, and a
-	// folded entry's Request section and Full Event Data both describe its first occurrence (Roger
-	// #45711). The snapshot the entry displays is part of it too: its markup, or the swap target's
-	// Before and After, which on htmx 4 belong to #out while the event fires on an unchanged button.
-	// An occurrence whose snapshot differs is a new entry rather than a fold that would hide it
-	// (Roger #45776).
-	// A request's duration is part of it as well, so each timed request keeps its own entry.
-	const requestKey = (entry) => (entry.request ? `${entry.request.verb ?? ''} ${entry.request.path ?? ''} ${entry.request.duration ?? ''}` : '');
-	const snapshotKey = (entry) => JSON.stringify([entry.snapshot, entry.beforeSwap ?? null]);
-	let existingEvent = eventGroups[groupName].find(
-		(e) =>
-			e.type === normalizedEvent.type &&
-			JSON.stringify(e.target) === JSON.stringify(normalizedEvent.target) &&
-			requestKey(e) === requestKey(normalizedEvent) &&
-			snapshotKey(e) === snapshotKey(normalizedEvent)
-	);
+	// An entry held by a pending navigation check may belong to a page that is gone, so nothing
+	// folds into it until the check settles (Roger #46828).
+	let existingEvent = eventGroups[groupName].find((e) => !heldByNavigationCheck(e) && sameEntry(e, normalizedEvent));
 
 	if (existingEvent) {
 		// If it exists, add the new timestamp to the existing event

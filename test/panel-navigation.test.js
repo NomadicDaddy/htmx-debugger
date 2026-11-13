@@ -40,9 +40,9 @@ function loadPanel() {
 
 const target = { tagName: 'BUTTON', id: 'get', className: '', attributes: [] };
 const request = { method: 'GET', action: '/fragment/get?x=1' };
-const event = (type, eventTime) => ({
+const event = (type, eventTime, page = 'old') => ({
 	type: 'HTMX_EVENT_FOR_PANEL',
-	data: { type, target, targetKey: 1, eventTime, detail: { ctx: { request } } },
+	data: { type, target, targetKey: 1, eventTime, detail: { ctx: { request }, page } },
 });
 const settle = async () => {
 	for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -79,11 +79,13 @@ test('a reload drops the old page and times a new-page request that starts durin
 	context.handlePanelMessage(event('htmx:before:request', 100));
 	page.origin = 2000;
 	page.navigated('http://127.0.0.1/');
-	context.handlePanelMessage(event('htmx:before:request', 5));
+	context.handlePanelMessage(event('htmx:before:request', 5, 'new'));
 	await settle();
-	context.handlePanelMessage(event('htmx:after:request', 30));
+	context.handlePanelMessage(event('htmx:after:request', 30, 'new'));
 	expect(stored(context)).toEqual(['htmx:before:request', 'htmx:after:request']);
+	// The new page's before:request is its own entry with its own data, not the old one's (Roger #46828).
 	expect(runInContext('eventGroups.get[0].timestamps.length', context)).toBe(1);
+	expect(runInContext('eventGroups.get[0].detail.page', context)).toBe('new');
 	expect(runInContext('eventGroups.get[1].request.duration', context)).toBe(25);
 	expect(runInContext('__inits', context)).toBe(1);
 });
@@ -107,4 +109,17 @@ test('an unreadable document origin counts as a change', async () => {
 	page.navigated('http://127.0.0.1/');
 	await settle();
 	expect(stored(context)).toEqual([]);
+});
+
+test('a repeat during a same-document check folds into its twin once the check settles', async () => {
+	const { context, page } = loadPanel();
+	await settle();
+	context.handlePanelMessage(event('htmx:config:request', 90));
+	page.navigated('http://127.0.0.1/');
+	context.handlePanelMessage(event('htmx:config:request', 95, 'repeat'));
+	context.handlePanelMessage(event('htmx:config:request', 96, 'repeat'));
+	await settle();
+	expect(stored(context)).toEqual(['htmx:config:request']);
+	expect(runInContext('eventGroups.get[0].timestamps.length', context)).toBe(3);
+	expect(runInContext('eventGroups.get[0].detail.page', context)).toBe('old');
 });
