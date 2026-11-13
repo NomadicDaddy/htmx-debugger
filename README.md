@@ -1,4 +1,4 @@
-# htmx-debugger v1.2.2 - 2026-11-04
+# htmx-debugger v1.3.0 - 2026-11-13
 
 ## Overview
 
@@ -147,6 +147,8 @@ By using htmx-debugger, users can be assured that their privacy is respected and
 
 ## Version History
 
+- v1.3.0 (2026-11-13): Request details, element markup with a swap's before and after, and request
+  durations now show in the panel on real htmx 2 and 4 pages; the Chrome build requires Chrome 111
 - v1.2.2 (2026-11-04): Captured the released htmx 4.0.1 final-swap event and Fetch response details,
   improved response filtering and panel reconnection, and made the release build stop on failed steps
 - v1.2.1 (2026-07-30): Fixed the console flood on pages that boost forms, quieted the content

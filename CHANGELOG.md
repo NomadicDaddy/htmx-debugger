@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-11-13
 
 ### Added
 
@@ -46,6 +46,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The Chrome build now requires Chrome 111 or later (was 88), the first version that can run a
   content script in the page's world.
+- The stylesheet is built with Tailwind CSS 4.3.5 (was 4.3.4).
 
 ## [1.2.2] - 2026-11-04
 
