@@ -16,6 +16,9 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
   htmx 2: request verb and path, XHR status and response headers), verified on live pages in Chrome
   111 and later. In Firefox they are read through a different mechanism that has not yet been
   verified on a live page.
+- Each completed request's duration in milliseconds, from its before-request event to its
+  after-request event
+- The markup of each event's element, and for a swap the target's markup before and after it
 - Events fired before the DevTools panel opens are kept (up to 250 per tab) and shown when it opens
 - Search to filter events by their content
 - One-click clear button to reset the debugger view
@@ -77,7 +80,11 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 - Timestamp
 - Target element details
 - Event-specific details
-- Fetch response status and headers for htmx 4 events, or XHR details for htmx 2 events
+- For request events, a Request section: the verb and path, the status, the response headers and,
+  on the after-request entry, the request's duration
+- An element snapshot: the element's markup when the event fired, or for an after-swap or
+  after-settle event the swap target's markup before and after the swap (paired by the target's
+  id)
 
 ### Using the Debugger Features
 
@@ -86,7 +93,7 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 3. **Clear**: Click the "Clear Events" button to reset the debugger and remove all captured events.
 4. **Event Filtering**: Use the All, Requests and Responses buttons to show all events, only request events, or only response events.
 5. **Expand/Collapse**: Click on a group or event header to expand or collapse its details.
-6. **Repeated Events**: When the same event fires again on the same element, its timestamp is added to the existing entry instead of a new entry.
+6. **Repeated Events**: When the same event fires again on the same element with the same request, the same duration and the same snapshot, its timestamp is added to the existing entry. Anything that differs, such as a different request or a swap that changed the target, gets its own entry.
 
 ## Troubleshooting
 

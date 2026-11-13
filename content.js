@@ -143,6 +143,8 @@
 				const eventInfo = {
 					type: event.type,
 					timestamp: new Date().toISOString(),
+					// The event's own high-resolution time, for the panel's request durations.
+					eventTime: event.timeStamp,
 					target: this.getElementInfo(event.target, true),
 					detail: payload.detail ?? null,
 				};

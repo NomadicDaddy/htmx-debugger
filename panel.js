@@ -354,6 +354,7 @@ document.getElementById('clear-button').addEventListener('click', function () {
 	document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events...</p>';
 	eventGroups = {};
 	beforeSwapMarkup = new Map();
+	requestStarts = new Map();
 });
 
 document.querySelectorAll('.filter-button').forEach((button) => {
@@ -428,6 +429,7 @@ chrome.devtools.network.onNavigated.addListener(function () {
 	addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-500');
 	eventGroups = {};
 	beforeSwapMarkup = new Map();
+	requestStarts = new Map();
 	initializePanel();
 });
 
@@ -465,6 +467,7 @@ function handleHtmxEvent(event) {
 		// Add any other properties you want to preserve
 	};
 	pairSwapSnapshot(normalizedEvent, event.swapTarget || event.target);
+	timeRequest(normalizedEvent, event);
 
 	let groupName = determineGroupName(normalizedEvent);
 
@@ -480,7 +483,8 @@ function handleHtmxEvent(event) {
 	// Before and After, which on htmx 4 belong to #out while the event fires on an unchanged button.
 	// An occurrence whose snapshot differs is a new entry rather than a fold that would hide it
 	// (Roger #45776).
-	const requestKey = (entry) => (entry.request ? `${entry.request.verb ?? ''} ${entry.request.path ?? ''}` : '');
+	// A request's duration is part of it as well, so each timed request keeps its own entry.
+	const requestKey = (entry) => (entry.request ? `${entry.request.verb ?? ''} ${entry.request.path ?? ''} ${entry.request.duration ?? ''}` : '');
 	const snapshotKey = (entry) => JSON.stringify([entry.snapshot, entry.beforeSwap ?? null]);
 	let existingEvent = eventGroups[groupName].find(
 		(e) =>
@@ -500,6 +504,27 @@ function handleHtmxEvent(event) {
 
 	// Update the display
 	updateDebugInfo();
+}
+
+// A request's duration: from its before-request event to its after-request event on the same
+// element with the same verb and path, measured on the events' own high-resolution times. Shown
+// on the after-request entry in whole milliseconds. An after-request with no matching start, or
+// events without a time, gets no duration.
+const REQUEST_START_TYPES = ['htmx:beforeRequest', 'htmx:before:request'];
+const REQUEST_END_TYPES = ['htmx:afterRequest', 'htmx:after:request'];
+let requestStarts = new Map();
+
+function timeRequest(entry, event) {
+	if (!entry.request || typeof event.eventTime !== 'number') return;
+	const target = entry.target && typeof entry.target === 'object' ? entry.target : {};
+	const key = `${target.tagName ?? ''}#${target.id ?? ''} ${entry.request.verb ?? ''} ${entry.request.path ?? ''}`;
+	if (REQUEST_START_TYPES.includes(entry.type)) {
+		requestStarts.set(key, event.eventTime);
+	} else if (REQUEST_END_TYPES.includes(entry.type) && requestStarts.has(key)) {
+		const duration = Math.round(event.eventTime - requestStarts.get(key));
+		requestStarts.delete(key);
+		if (duration >= 0) entry.request = { ...entry.request, duration };
+	}
 }
 
 // The request an event describes, read from where htmx actually puts it: htmx 2's requestConfig
@@ -543,6 +568,12 @@ function createRequestElement(request) {
 		const status = document.createElement('p');
 		status.textContent = `Status: ${request.status}`;
 		section.appendChild(status);
+	}
+	if (typeof request.duration === 'number') {
+		const duration = document.createElement('p');
+		duration.className = 'request-duration';
+		duration.textContent = `Duration: ${request.duration} ms`;
+		section.appendChild(duration);
 	}
 	if (request.headers) {
 		const headersHeader = document.createElement('h6');

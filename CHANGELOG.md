@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Each completed request shows its duration in milliseconds on its after-request entry
+  (`htmx:afterRequest` on htmx 2, `htmx:after:request` on htmx 4), measured from the
+  before-request event on the same element with the same verb and path, using the events' own
+  high-resolution times. Each timed request keeps its own entry. The README describes the request
+  section, the element snapshot and the fold rule as they now are.
+
 ### Fixed
 
 - Request and response details now reach the panel on real pages. htmx's own event detail holds
