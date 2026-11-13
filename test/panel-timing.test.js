@@ -27,8 +27,10 @@ function loadPanel() {
 }
 
 const button = (id) => ({ tagName: 'BUTTON', id, className: '', attributes: [] });
-const htmx2 = (type, id, verb, path, eventTime) => ({ type, eventTime, target: button(id), detail: { requestConfig: { verb, path } } });
-const htmx4 = (type, id, method, action, eventTime) => ({ type, eventTime, target: button(id), detail: { ctx: { request: { method, action } } } });
+// The content script sends each element's own key as targetKey; one key per button id here.
+const keys = { get: 1, post: 2, one: 3, two: 4 };
+const htmx2 = (type, id, verb, path, eventTime) => ({ type, eventTime, targetKey: keys[id], target: button(id), detail: { requestConfig: { verb, path } } });
+const htmx4 = (type, id, method, action, eventTime) => ({ type, eventTime, targetKey: keys[id], target: button(id), detail: { ctx: { request: { method, action } } } });
 const afterEntries = (context, group, type) => runInContext('eventGroups', context)[group].filter((e) => e.type === type);
 
 test('htmx 2 and 4: the after-request entry shows the duration from its own before-request', () => {
@@ -68,7 +70,7 @@ test('repeated requests each keep their own duration, and an unmatched end gets 
 	context.handleHtmxEvent(htmx2('htmx:afterRequest', 'get', 'get', '/a', 400));
 	const last = afterEntries(context, 'get', 'htmx:afterRequest').at(-1);
 	expect(last.request.duration).toBe(undefined);
-	// Events without a time (an older content script) are never timed.
+	// Events without a time are never timed.
 	const untimed = loadPanel();
 	untimed.handleHtmxEvent(htmx2('htmx:beforeRequest', 'get', 'get', '/a', undefined));
 	untimed.handleHtmxEvent(htmx2('htmx:afterRequest', 'get', 'get', '/a', undefined));
@@ -88,9 +90,11 @@ test('two id-less buttons with the same concurrent request are timed from their 
 	const ends = afterEntries(context, 'button', 'htmx:afterRequest');
 	expect(ends.map((e) => e.request.duration)).toEqual([10, 40]);
 
-	// Without the key, an id-less element can't be told apart, so it is not timed at all.
+	// Without an element key there is nothing to pair by, so nothing is timed, even with an id: the
+	// panel has no tag-and-id fallback (Roger #45789).
 	const keyless = loadPanel();
-	keyless.handleHtmxEvent(event('htmx:beforeRequest', undefined, 0));
-	keyless.handleHtmxEvent(event('htmx:afterRequest', undefined, 15));
-	expect(afterEntries(keyless, 'button', 'htmx:afterRequest')[0].request.duration).toBe(undefined);
+	const named = (type, eventTime) => ({ type, eventTime, target: button('get'), detail: { requestConfig: { verb: 'get', path: '/x' } } });
+	keyless.handleHtmxEvent(named('htmx:beforeRequest', 0));
+	keyless.handleHtmxEvent(named('htmx:afterRequest', 15));
+	expect(afterEntries(keyless, 'get', 'htmx:afterRequest')[0].request.duration).toBe(undefined);
 });
