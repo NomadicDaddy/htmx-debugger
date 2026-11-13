@@ -281,6 +281,10 @@ function createEventElement(eventData) {
 		eventContent.appendChild(targetInfo);
 	}
 
+	if (eventData.request) {
+		eventContent.appendChild(createRequestElement(eventData.request));
+	}
+
 	// Add snapshot information
 	if (eventData.afterSnapshot) {
 		const snapshotInfo = document.createElement('div');
@@ -482,6 +486,9 @@ function handleHtmxEvent(event) {
 		timestamps: [eventTimestamp],
 		target: event.target || event.detail?.target || null,
 		detail: event.detail || null,
+		xhr: event.xhr || null,
+		responseHeaders: event.responseHeaders || null,
+		request: requestSummary(event),
 		beforeSnapshot: captureElementSnapshot(event.target),
 		// Add any other properties you want to preserve
 	};
@@ -500,6 +507,8 @@ function handleHtmxEvent(event) {
 		existingEvent.timestamps.push(eventTimestamp);
 		// Update the afterSnapshot
 		existingEvent.afterSnapshot = captureElementSnapshot(event.target);
+		// A folded entry shows the request of its latest occurrence.
+		if (normalizedEvent.request) existingEvent.request = normalizedEvent.request;
 	} else {
 		// Otherwise, add the new event to the group
 		eventGroups[groupName].push(normalizedEvent);
@@ -507,6 +516,70 @@ function handleHtmxEvent(event) {
 
 	// Update the display
 	updateDebugInfo();
+}
+
+// The request an event describes, read from where htmx actually puts it: htmx 2's requestConfig
+// (verb, path) and pathInfo, the XHR's status and the parsed response headers; htmx 4's
+// ctx.request (method, action) and ctx.response (status, headers). xhr.url and xhr.method, which
+// the panel once relied on, do not exist on an XMLHttpRequest. Null when the event names no request.
+function requestSummary(event) {
+	const detail = event.detail && typeof event.detail === 'object' ? event.detail : {};
+	const config = detail.requestConfig && typeof detail.requestConfig === 'object' ? detail.requestConfig : {};
+	const pathInfo = detail.pathInfo && typeof detail.pathInfo === 'object' ? detail.pathInfo : {};
+	const ctx = detail.ctx && typeof detail.ctx === 'object' ? detail.ctx : {};
+	const request = ctx.request && typeof ctx.request === 'object' ? ctx.request : {};
+	const response = ctx.response && typeof ctx.response === 'object' ? ctx.response : {};
+	const text = (value) => (typeof value === 'string' && value !== '' ? value : null);
+	const number = (value) => (typeof value === 'number' && value > 0 ? value : null);
+	const verb = text(config.verb) || text(request.method);
+	const path = text(config.path) || text(pathInfo.finalRequestPath) || text(pathInfo.requestPath) || text(request.action);
+	const status = number(detail.xhr && detail.xhr.status) || number(response.status) || number(event.xhr && event.xhr.status);
+	const headerSource = event.responseHeaders || response.headers;
+	const headers = headerSource && typeof headerSource === 'object' && Object.keys(headerSource).length > 0 ? headerSource : null;
+	if (!verb && !path && status === null && !headers) return null;
+	return { verb: verb ? verb.toUpperCase() : null, path, status, headers };
+}
+
+function createRequestElement(request) {
+	const section = document.createElement('div');
+	section.className = 'request-info';
+
+	const header = document.createElement('h5');
+	header.className = 'font-bold mt-2';
+	header.textContent = 'Request:';
+	section.appendChild(header);
+
+	if (request.verb || request.path) {
+		const line = document.createElement('p');
+		line.className = 'font-mono text-sm';
+		line.textContent = [request.verb, request.path].filter(Boolean).join(' ');
+		section.appendChild(line);
+	}
+	if (request.status !== null) {
+		const status = document.createElement('p');
+		status.textContent = `Status: ${request.status}`;
+		section.appendChild(status);
+	}
+	if (request.headers) {
+		const headersHeader = document.createElement('h6');
+		headersHeader.className = 'font-semibold mt-2';
+		headersHeader.textContent = 'Response headers:';
+		section.appendChild(headersHeader);
+		const list = document.createElement('dl');
+		list.className = 'response-headers grid grid-cols-[max-content_1fr] gap-x-3 font-mono text-sm';
+		Object.entries(request.headers).forEach(([name, value]) => {
+			const term = document.createElement('dt');
+			term.className = 'text-gray-600';
+			term.textContent = name;
+			const definition = document.createElement('dd');
+			definition.className = 'break-all';
+			definition.textContent = String(value);
+			list.appendChild(term);
+			list.appendChild(definition);
+		});
+		section.appendChild(list);
+	}
+	return section;
 }
 
 function captureElementSnapshot(element) {

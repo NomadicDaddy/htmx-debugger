@@ -1,4 +1,4 @@
-/*! tailwindcss v4.3.4 | MIT License | https://tailwindcss.com */
+/*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */
 @layer properties {
 	@supports (((-webkit-hyphens: none)) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
 		*,
@@ -61,6 +61,7 @@
 		--color-gray-200: oklch(92.8% 0.006 264.531);
 		--color-gray-300: oklch(87.2% 0.01 258.338);
 		--color-gray-500: oklch(55.1% 0.027 264.364);
+		--color-gray-600: oklch(44.6% 0.03 256.802);
 		--color-gray-700: oklch(37.3% 0.034 259.733);
 		--color-gray-800: oklch(27.8% 0.033 256.848);
 		--color-white: #fff;
@@ -510,6 +511,9 @@
 	.flex {
 		display: flex;
 	}
+	.grid {
+		display: grid;
+	}
 	.hidden {
 		display: none;
 	}
@@ -549,7 +553,8 @@
 	.flex-shrink-0 {
 		flex-shrink: 0;
 	}
-	.flex-grow {
+	.flex-grow,
+	.grow {
 		flex-grow: 1;
 	}
 	.cursor-pointer {
@@ -557,6 +562,9 @@
 	}
 	.list-disc {
 		list-style-type: disc;
+	}
+	.grid-cols-\[max-content_1fr\] {
+		grid-template-columns: max-content 1fr;
 	}
 	.flex-wrap {
 		flex-wrap: wrap;
@@ -569,6 +577,9 @@
 	}
 	.gap-4 {
 		gap: calc(var(--spacing) * 4);
+	}
+	.gap-x-3 {
+		column-gap: calc(var(--spacing) * 3);
 	}
 	:where(.space-x-2 > :not(:last-child)) {
 		--tw-space-x-reverse: 0;
@@ -691,6 +702,9 @@
 		--tw-font-weight: var(--font-weight-semibold);
 		font-weight: var(--font-weight-semibold);
 	}
+	.break-all {
+		word-break: break-all;
+	}
 	.text-blue-500 {
 		color: var(--color-blue-500);
 	}
@@ -702,6 +716,9 @@
 	}
 	.text-gray-500 {
 		color: var(--color-gray-500);
+	}
+	.text-gray-600 {
+		color: var(--color-gray-600);
 	}
 	.text-gray-700 {
 		color: var(--color-gray-700);

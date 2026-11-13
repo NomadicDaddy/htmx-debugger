@@ -143,9 +143,9 @@
 		getXhrInfo: function (xhr) {
 			if (!xhr) return null;
 			try {
+				// An XMLHttpRequest has no url or method property, so those always read N/A. The
+				// request's path and verb live in htmx's requestConfig and pathInfo instead.
 				return {
-					url: xhr.url || 'N/A',
-					method: xhr.method || 'N/A',
 					status: xhr.status || 'N/A',
 					statusText: xhr.statusText || 'N/A',
 				};

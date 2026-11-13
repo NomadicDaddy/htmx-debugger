@@ -17,6 +17,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   script during the event's own dispatch. The capture helpers moved into `capture-core.js`, which
   both scripts load. In Firefox the content script reads the page's detail through
   `wrappedJSObject`; that path is not yet verified on a live page.
+- Each request event in the panel now has a Request section with the real verb and path, the
+  status and the response headers: from `requestConfig` and `pathInfo` on htmx 2, and from
+  `ctx.request` and `ctx.response` on htmx 4. The panel used to drop the captured XHR summary and
+  response headers, and the summary's `url` and `method` always read N/A because an
+  XMLHttpRequest has neither; those two fields are gone. An entry that folds repeats shows the
+  request of its latest occurrence.
 
 ### Changed
 
