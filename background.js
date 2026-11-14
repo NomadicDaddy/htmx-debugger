@@ -141,21 +141,7 @@ function queuePendingEvent(tabId, request) {
 	events.push(request);
 }
 
-// A newer document's announcement can still be waiting in the rate-limited queue when a panel
-// connects (Roger #49138). Note the newest document queued for the tab first, so a held earlier
-// page is retired rather than replayed into the new page's panel.
-function noteQueuedDocuments(tabId) {
-	let newest = null;
-	for (const entry of messageQueue) {
-		const documentId = entry.message && entry.message.documentId;
-		if (entry.sender?.tab?.id !== tabId || typeof documentId !== 'number') continue;
-		if (newest === null || documentId > newest) newest = documentId;
-	}
-	if (newest !== null) noteDocument(tabId, { documentId: newest });
-}
-
 function flushPendingEvents(tabId) {
-	noteQueuedDocuments(tabId);
 	const held = pendingEvents[tabId];
 	if (!held || held.events.length === 0) return;
 
@@ -178,7 +164,6 @@ function handleMessage(request, sender, sendResponse) {
 			}
 		} else if (request.type === 'CONNECTION_TEST') {
 			logWithTimestamp(`Received CONNECTION_TEST from tab ${tabId}`);
-			noteDocument(tabId, request);
 		} else if (tabId in connections) {
 			logWithTimestamp(`Forwarding message to panel for tab ${tabId}:`, request);
 			connections[tabId].postMessage(request);
@@ -254,6 +239,10 @@ chrome.runtime.onConnect.addListener(function (port) {
 
 // Listen for messages from content scripts
 chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
+	// A document announces itself the moment its check arrives, not when the rate-limited queue
+	// reaches it: a panel's init flushes at once, and a full queue evicts its oldest entries across
+	// every tab, so a queued check could be late or lost (Morticia #49141, Roger #49138, #49159).
+	if (request && request.type === 'CONNECTION_TEST' && sender.tab) noteDocument(sender.tab.id, request);
 	// Use queueMessage instead of directly calling handleMessage
 	queueMessage(request, sender, sendResponse);
 	return true; // Indicate that the response is sent asynchronously

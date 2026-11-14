@@ -122,10 +122,22 @@ test('a panel that connects while the new page check is still queued replays not
 	runInContext('isProcessingQueue = true', context);
 	announce(7, 2_000_000);
 	expect(runInContext('messageQueue.length', context)).toBe(1);
-	expect(runInContext('pendingEvents[7].events.length', context)).toBe(1);
+	// The check is noted on arrival (Morticia #49141), so the old page is retired before it waits.
+	expect(runInContext('7 in pendingEvents', context)).toBe(false);
 	const events = openPanel(7);
 	expect(replayed(events)).toEqual([]);
-	expect(runInContext('7 in pendingEvents', context)).toBe(false);
+});
+
+test('a new page check evicted from a full queue by other tabs still retires the old page', () => {
+	const { context, openPanel, send, announce, replayed } = load();
+	send(7, 'old-1', 500_000);
+	runInContext('isProcessingQueue = true', context);
+	announce(7, 2_000_000);
+	// Roger #49159: the queue is shared, and 1000 messages from another tab push the check out.
+	for (let n = 0; n < 1000; n++) send(8, `other-${String(n)}`);
+	expect(runInContext('messageQueue.some((entry) => entry.sender.tab.id === 7)', context)).toBe(false);
+	const events = openPanel(7);
+	expect(replayed(events)).toEqual([]);
 });
 
 test('late messages from a page the tab left are refused once the next one announces itself', () => {
