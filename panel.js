@@ -86,7 +86,13 @@ function scheduleReconnect() {
 	}, delay);
 }
 
-let eventGroups = {};
+// Group names come from the inspected element's id, and a page may legally use an element named
+// constructor, __proto__ or toString, so the store must have no prototype: on a plain object,
+// eventGroups['__proto__'] mutates it and eventGroups['constructor'] matches an inherited value
+// that is not an event array, and grouping then throws before such an element's events render.
+// Every reset goes through here, so no plain-object store can come back by Clear or navigation.
+const newEventGroups = () => Object.create(null);
+let eventGroups = newEventGroups();
 let activeFilter = 'ALL';
 const FILTER_EVENT_TYPES = {
 	REQUEST: ['htmx:beforeRequest', 'htmx:before:request', 'htmx:beforeSend', 'htmx:before:send', 'htmx:xhr:loadstart'],
@@ -339,7 +345,7 @@ a11y.confirmingClear(document.getElementById('clear-button'), {
 	hasCaptures: () => Object.keys(eventGroups).length > 0,
 	clear: () => {
 		document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events...</p>';
-		eventGroups = {};
+		eventGroups = newEventGroups();
 		beforeSwapMarkup = new Map();
 		requestStarts = new Map();
 	},
@@ -517,7 +523,7 @@ chrome.devtools.network.onNavigated.addListener(function () {
 			return;
 		}
 		console.log('Page reloaded, reinitializing htmx-debugger');
-		const kept = {};
+		const kept = newEventGroups();
 		for (const [groupName, events] of Object.entries(eventGroups)) {
 			const fresh = events.filter((entry) => !check.stale.has(entry));
 			if (fresh.length > 0) kept[groupName] = fresh;

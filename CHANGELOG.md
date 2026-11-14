@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Elements whose `id` is `constructor`, `__proto__` or `toString` now group and fold in the panel
+  like any other id. The panel kept its event groups in a plain object, so such a valid element id
+  collided with the object's inherited properties: `__proto__` mutated the store instead of holding
+  a group, and `constructor` or `toString` matched a value that is not an event list, which made
+  grouping throw and the element's events never appeared. The event store, its Clear Events reset
+  and its navigation reset now use a prototype-free object, and regression tests cover the reserved
+  ids, folding, and grouping again after Clear and navigation.
+
 ## [1.3.0] - 2026-11-13
 
 ### Added
