@@ -28,6 +28,10 @@
 	const MAX_OUTBOX = 500;
 	const MAX_SEND_ATTEMPTS = 3;
 	const SEND_RETRY_DELAY_MS = 1000;
+	// A connection verification's quick retries share the send retry's rhythm and attempt bound;
+	// past them it falls back to a capped 16-second interval — the panel's own cap for re-creating
+	// a silent port, which covers three missed 5-second heartbeats.
+	const VERIFY_BACKOFF_MS = 16000;
 	// A stable number per event element for this page, so the panel can tell two elements apart
 	// when their serialized info is identical (two id-less buttons, Roger #45787). Held weakly, so
 	// a removed element does not stay alive.
@@ -64,6 +68,13 @@
 		maxErrors: 50, // Maximum number of errors before triggering circuit breaker
 		circuitBreakerTimeout: 60000, // 1 minute timeout for circuit breaker
 		isCircuitBroken: false,
+		// The one shared connection verification, its owned retry timer, and the one periodic check.
+		verification: null,
+		settleVerification: null,
+		verificationTimer: null,
+		verificationAttempts: 0,
+		connectionCheckActive: false,
+		connectionCheckTimer: null,
 
 		init: async function () {
 			if (this.isContextInvalidated) return;
@@ -351,6 +362,14 @@
 
 			this.isContextInvalidated = true;
 			this.isConnected = false;
+			// A pending verification must not keep retrying a dead context: settle it, drop its
+			// retry timer, and stop the periodic check with it.
+			if (this.verification) this.endVerification(false);
+			if (this.connectionCheckTimer) {
+				clearTimeout(this.connectionCheckTimer);
+				this.connectionCheckTimer = null;
+			}
+			this.connectionCheckActive = false;
 		},
 
 		triggerCircuitBreaker: function () {
@@ -368,76 +387,105 @@
 			}
 		},
 
+		// One connection verification at a time, shared by every caller — init, the outbox pump, the
+		// periodic check and circuit-breaker recovery. A caller joining while one is in flight
+		// reuses its promise instead of starting another retry chain, so a sustained failure keeps
+		// exactly one verification and one owned retry timer pending, not one chain per caller.
+		// The quick retries share the send retry's rhythm and attempt bound; past them the same
+		// operation falls back to a capped interval. Success or extension invalidation settles the
+		// shared operation and releases it, so a later health check can start a fresh one.
 		verifyConnection: function () {
-			return new Promise((resolve) => {
-				const checkConnection = () => {
-					if (this.isContextInvalidated) {
-						resolve(false);
-						return;
-					}
-
-					if (!this.isExtensionEnvironment()) {
-						this.handleExtensionInvalidated();
-						resolve(false);
-						return;
-					}
-
-					try {
-						if (chrome.runtime.sendMessage) {
-							chrome.runtime.sendMessage(
-								{
-									type: 'CONNECTION_TEST',
-									data: { message: 'Content script connection check' },
-								},
-								() => {
-									const runtimeError = chrome.runtime.lastError;
-									if (runtimeError && this.isContextInvalidationError(runtimeError)) {
-										this.handleExtensionInvalidated();
-										resolve(false);
-									} else if (runtimeError) {
-										console.warn('Connection check failed, retrying...', runtimeError);
-										setTimeout(checkConnection, 1000);
-									} else {
-										this.isConnected = true;
-										resolve(true);
-									}
-								}
-							);
-						} else {
-							console.warn('chrome.runtime.sendMessage not available, retrying...');
-							setTimeout(checkConnection, 1000);
-						}
-					} catch (error) {
-						if (this.isContextInvalidationError(error)) {
-							this.handleExtensionInvalidated();
-							resolve(false);
-						} else {
-							console.warn('Connection check failed, retrying...', error);
-							setTimeout(checkConnection, 1000);
-						}
-					}
-				};
-
-				checkConnection();
+			if (this.verification) return this.verification;
+			// Held in a local as well as on the object: a check that settles synchronously (as the
+			// first one does when the background answers at once) releases the shared state before
+			// the return runs, and the caller must still get the promise to await.
+			const verification = new Promise((resolve) => {
+				this.settleVerification = resolve;
 			});
+			this.verification = verification;
+			this.verificationAttempts = 0;
+			const attempt = () => {
+				if (this.isContextInvalidated) {
+					this.endVerification(false);
+					return;
+				}
+
+				if (!this.isExtensionEnvironment()) {
+					this.handleExtensionInvalidated();
+					return;
+				}
+
+				try {
+					if (chrome.runtime.sendMessage) {
+						chrome.runtime.sendMessage(
+							{
+								type: 'CONNECTION_TEST',
+								data: { message: 'Content script connection check' },
+							},
+							() => {
+								const runtimeError = chrome.runtime.lastError;
+								if (runtimeError && this.isContextInvalidationError(runtimeError)) {
+									this.handleExtensionInvalidated();
+								} else if (runtimeError) {
+									retry(runtimeError);
+								} else {
+									this.isConnected = true;
+									this.endVerification(true);
+								}
+							}
+						);
+					} else {
+						console.warn('chrome.runtime.sendMessage not available, retrying...');
+						retry(new Error('chrome.runtime.sendMessage not available'));
+					}
+				} catch (error) {
+					if (this.isContextInvalidationError(error)) {
+						this.handleExtensionInvalidated();
+					} else {
+						retry(error);
+					}
+				}
+			};
+			const retry = (error) => {
+				this.verificationAttempts++;
+				console.warn('Connection check failed, retrying...', error);
+				const delay = this.verificationAttempts <= MAX_SEND_ATTEMPTS ? SEND_RETRY_DELAY_MS : VERIFY_BACKOFF_MS;
+				this.verificationTimer = setTimeout(() => {
+					this.verificationTimer = null;
+					attempt();
+				}, delay);
+			};
+			attempt();
+			return verification;
+		},
+
+		endVerification: function (connected) {
+			if (this.verificationTimer) {
+				clearTimeout(this.verificationTimer);
+				this.verificationTimer = null;
+			}
+			const resolve = this.settleVerification;
+			this.verification = null;
+			this.settleVerification = null;
+			this.verificationAttempts = 0;
+			if (resolve) resolve(connected);
 		},
 
 		startConnectionCheck: function () {
+			// One periodic check per page: a second schedule would only stack more checks.
+			if (this.connectionCheckActive) return;
+			this.connectionCheckActive = true;
 			const periodicCheck = () => {
-				if (this.isContextInvalidated) return;
+				if (this.isContextInvalidated) {
+					this.connectionCheckActive = false;
+					return;
+				}
 
-				// console.log('Running periodic check...');
 				try {
 					if (this.isExtensionEnvironment()) {
-						// console.log('Extension environment valid, verifying connection...');
-						this.verifyConnection()
-							.then(() => {
-								// console.log('Periodic connection check successful');
-							})
-							.catch((error) => {
-								console.error('Periodic connection check failed:', error);
-								this.handleExtensionInvalidated();
-							});
+						// A verification already in flight owns the retrying; starting another would
+						// duplicate its checks.
+						if (!this.verification) this.verifyConnection();
 					} else {
 						this.handleExtensionInvalidated();
 					}
@@ -449,7 +497,9 @@
 					}
 				} finally {
 					if (!this.isContextInvalidated) {
-						setTimeout(periodicCheck, 5000);
+						this.connectionCheckTimer = setTimeout(periodicCheck, 5000);
+					} else {
+						this.connectionCheckActive = false;
 					}
 				}
 			};

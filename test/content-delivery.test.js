@@ -92,6 +92,7 @@ async function mount() {
 		window: { addEventListener() {} },
 		queueMicrotask: (cb) => globalThis.queueMicrotask(cb),
 		setTimeout: (cb) => timers.push(cb),
+		clearTimeout() {},
 	});
 	runInContext(coreSource, context);
 	runInContext(source, context);

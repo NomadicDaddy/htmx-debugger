@@ -16,6 +16,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   grouping throw and the element's events never appeared. The event store, its Clear Events reset
   and its navigation reset now use a prototype-free object, and regression tests cover the reserved
   ids, folding, and grouping again after Clear and navigation.
+- The content script now runs one connection verification at a time instead of letting overlapping
+  checks each start their own retry chain. Before, every periodic check, disconnected send,
+  circuit-breaker recovery and init each created a fresh verification that retried every second
+  without end, so a sustained failure multiplied pending retry timers and connection checks over
+  time (25 timers and about 1,400 checks after two minutes in the audit's probe). All of those
+  callers now share one verification with one retry timer: three quick one-second attempts, then a
+  capped 16-second interval, and the check is released as soon as it succeeds or the extension
+  context is gone. The periodic check never starts a second verification while one is running.
 - Pending events held for a tab whose panel is not open now expire with the tab and the document.
   Closing a tab used to leave its held events and queued messages behind for the background
   script's remaining lifetime, and navigating without a panel could replay an earlier page's
