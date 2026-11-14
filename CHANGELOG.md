@@ -43,6 +43,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   keeps that document's whole history, and the current document's events still replay when its
   panel connects. No new permissions.
 
+### Changed
+
+- Development tooling: prettier 3.10.1 and eslint 10.15.0, now pinned to exact versions. Nothing in
+  the extension itself changes.
+
 ## [1.3.0] - 2026-11-13
 
 ### Added
