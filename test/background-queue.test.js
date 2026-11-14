@@ -97,6 +97,21 @@ test('more than 100 messages at one clock value process 100 and wait, with one o
 	expect(runInContext('messageQueue.length', context)).toBe(0);
 });
 
+test('a drain that fires before the budget renews schedules the next one', () => {
+	const { context, openPanel, send, advance, replayed, timers } = load();
+	const events = openPanel(5);
+	for (let n = 0; n < 150; n++) send(5, n);
+	expect(timers.length).toBe(1);
+	// The timer fires with the clock not yet past the interval (Morticia #49102): the budget still
+	// reads 0, so the drain must re-arm itself rather than keep a stale handle and wait for an arrival.
+	timers.splice(0).forEach((timer) => timer.callback());
+	expect(replayed(events)).toHaveLength(100);
+	expect(timers.length).toBe(1);
+	advance();
+	expect(replayed(events)).toHaveLength(150);
+	expect(runInContext('messageQueue.length', context)).toBe(0);
+});
+
 test('the queue keeps the newest 1000 on overflow, oldest dropped first', () => {
 	const { context, send } = load();
 	// Hold processing, as while a batch is still running, so the queue itself has to bound them.

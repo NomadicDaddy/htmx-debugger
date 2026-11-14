@@ -109,19 +109,42 @@ test('a navigation invalidates the held events of the previous document', () => 
 	expect(runInContext('7 in pendingEvents', context)).toBe(false);
 });
 
-test('late messages from an earlier document cannot repopulate the buffer', () => {
+test('late messages from an earlier document never replay beside the next one', () => {
 	const { context, openPanel, send, navigate, replayed } = load();
 	send(7, 'old-1', 500_000);
 	navigate(7);
+	// Changed expectation (Jimmy, on Morticia #49102): a navigation notice no longer retires the
+	// document by time, because same-document navigations report 'loading' too. So a late message
+	// from the page just left may refill the buffer, but only until the next document's first event.
 	send(7, 'late-1', 500_000);
 	send(7, 'late-2', 500_000);
-	expect(runInContext('7 in pendingEvents', context)).toBe(false);
-	// The current document's events still buffer and replay to the panel that connects later.
+	// The current document's events supersede them and replay to the panel that connects later.
 	send(7, 'new-1', 2_000_000);
 	send(7, 'new-2', 2_000_000);
 	const events = openPanel(7);
 	expect(replayed(events)).toEqual(['new-1', 'new-2']);
 	expect(runInContext('7 in pendingEvents', context)).toBe(false);
+});
+
+test('once a newer document is seen, an earlier one is refused even after a navigation', () => {
+	const { context, send, navigate } = load();
+	send(7, 'a-1', 500_000);
+	send(7, 'b-1', 1_500_000);
+	navigate(7);
+	send(7, 'a-late', 500_000);
+	expect(runInContext('7 in pendingEvents', context)).toBe(false);
+});
+
+test('a same-document navigation keeps buffering that document', () => {
+	const { context, openPanel, send, navigate, replayed } = load();
+	// hx-push-url or a hash change can report 'loading' without a new document.
+	send(7, 'before-push', 500_000);
+	navigate(7);
+	send(7, 'after-push-1', 500_000);
+	send(7, 'after-push-2', 500_000);
+	expect(runInContext('pendingEvents[7].events.length', context)).toBe(2);
+	const events = openPanel(7);
+	expect(replayed(events)).toEqual(['after-push-1', 'after-push-2']);
 });
 
 test('an event from a newer document supersedes the earlier one without a navigation notice', () => {

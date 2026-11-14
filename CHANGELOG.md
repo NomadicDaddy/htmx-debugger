@@ -37,9 +37,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   events beside the new one. The background script now removes a closed tab's pending buffer,
   queued messages and heartbeat state, and drops what a navigation's previous document held.
   Each captured event carries its document's identity (the content script's load time; a document
-  restored from the back/forward cache re-stamps itself on pageshow), so a late message from a
-  document the tab has left can neither rebuild the lost buffer nor join a newer document's, while
-  the current document's events still replay when its panel connects. No new permissions.
+  restored from the back/forward cache re-stamps itself on pageshow), so once a newer document has
+  sent events, a late message from one the tab has left can neither rebuild the lost buffer nor join
+  the newer document's. A same-document navigation, such as `hx-push-url` or a hash change, keeps
+  buffering that document's later events, and the current document's events still replay when its
+  panel connects. No new permissions.
 
 ## [1.3.0] - 2026-11-13
 
