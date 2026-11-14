@@ -9,6 +9,14 @@
 		return;
 	}
 	const RELAY_EVENT = 'htmx-debugger:page-detail';
+	// This document instance's identity, stamped on every captured event so the background script
+	// can tell a navigation's new document from a late message of the one it left. A document
+	// restored from the back/forward cache keeps this script instance, so pageshow with persisted
+	// re-stamps it; otherwise its events would read as its earlier self's and be dropped.
+	let documentId = Date.now();
+	window.addEventListener('pageshow', (event) => {
+		if (event.persisted) documentId = Date.now();
+	});
 	// Relayed payloads from page-capture.js, keyed by the event they describe: its type and its
 	// timeStamp, which both worlds read off the same underlying event. A nested htmx event of the
 	// same type has its own timeStamp, so it can never hand its payload to the outer one (Roger
@@ -174,6 +182,7 @@
 				this.sendMessage({
 					type: 'HTMX_EVENT',
 					data: eventInfo,
+					documentId,
 				});
 			} catch (error) {
 				console.error('Error logging event:', error);

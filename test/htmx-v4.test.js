@@ -55,6 +55,7 @@ async function mountContentScript() {
 		Element: TestElement,
 		Event: globalThis.Event,
 		Response: globalThis.Response,
+		window: { addEventListener() {} },
 		queueMicrotask: (callback) => {
 			microtasks.count++;
 			globalThis.queueMicrotask(callback);

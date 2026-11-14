@@ -16,6 +16,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   grouping throw and the element's events never appeared. The event store, its Clear Events reset
   and its navigation reset now use a prototype-free object, and regression tests cover the reserved
   ids, folding, and grouping again after Clear and navigation.
+- Pending events held for a tab whose panel is not open now expire with the tab and the document.
+  Closing a tab used to leave its held events and queued messages behind for the background
+  script's remaining lifetime, and navigating without a panel could replay an earlier page's
+  events beside the new one. The background script now removes a closed tab's pending buffer,
+  queued messages and heartbeat state, and drops what a navigation's previous document held.
+  Each captured event carries its document's identity (the content script's load time; a document
+  restored from the back/forward cache re-stamps itself on pageshow), so a late message from a
+  document the tab has left can neither rebuild the lost buffer nor join a newer document's, while
+  the current document's events still replay when its panel connects. No new permissions.
 
 ## [1.3.0] - 2026-11-13
 

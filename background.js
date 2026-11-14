@@ -9,6 +9,10 @@ const MAX_PENDING_EVENTS_PER_TAB = 250;
 
 let heartbeatIntervals = {};
 let pendingEvents = {};
+// The time each tab last started a new document (tabs.onUpdated, status 'loading'). A captured
+// event stamped with an older document than this was sent by a document the tab has left, so it
+// may not repopulate the pending buffer that document lost.
+let pendingInvalidatedAt = {};
 
 function logWithTimestamp(message, data) {
 	console.log(`[${new Date().toISOString()}] ${message}`, data);
@@ -63,12 +67,30 @@ function forwardEventToPanel(tabId, request) {
 	logWithTimestamp(`htmx event sent to panel for tab ${tabId}`);
 }
 
+// Pending events are owned by the document that captured them, and each captured event carries
+// its content script's documentId (its load time; a document restored from the back/forward cache
+// re-stamps itself on pageshow). A newer document supersedes what an earlier one held pending, so
+// navigating without a panel never replays the old page beside the new one, and an event from that
+// earlier document — a late message — is refused instead of recreating the lost buffer. An event
+// without a documentId (the raw htmx:* message path) joins whatever the tab currently holds.
 function queuePendingEvent(tabId, request) {
-	if (!pendingEvents[tabId]) {
-		pendingEvents[tabId] = [];
+	const documentId = typeof request.documentId === 'number' ? request.documentId : null;
+	if (documentId !== null && typeof pendingInvalidatedAt[tabId] === 'number' && documentId < pendingInvalidatedAt[tabId]) {
+		logWithTimestamp(`Dropping a late message from an earlier document for tab ${tabId}`);
+		return;
 	}
 
-	const events = pendingEvents[tabId];
+	const held = pendingEvents[tabId];
+	if (held && documentId !== null && documentId < held.documentId) {
+		// The buffer already belongs to a newer document; an earlier one may not join it.
+		logWithTimestamp(`Dropping a late message from an earlier document for tab ${tabId}`);
+		return;
+	}
+	if (!held || (documentId !== null && documentId > held.documentId)) {
+		pendingEvents[tabId] = { documentId, events: [] };
+	}
+
+	const events = pendingEvents[tabId].events;
 	if (events.length >= MAX_PENDING_EVENTS_PER_TAB) {
 		events.shift();
 	}
@@ -76,11 +98,11 @@ function queuePendingEvent(tabId, request) {
 }
 
 function flushPendingEvents(tabId) {
-	const events = pendingEvents[tabId];
-	if (!events || events.length === 0) return;
+	const held = pendingEvents[tabId];
+	if (!held || held.events.length === 0) return;
 
-	logWithTimestamp(`Forwarding ${events.length} pending htmx events to panel for tab ${tabId}`);
-	events.forEach((request) => forwardEventToPanel(tabId, request));
+	logWithTimestamp(`Forwarding ${held.events.length} pending htmx events to panel for tab ${tabId}`);
+	held.events.forEach((request) => forwardEventToPanel(tabId, request));
 	delete pendingEvents[tabId];
 }
 
@@ -176,6 +198,34 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
 	// Use queueMessage instead of directly calling handleMessage
 	queueMessage(request, sender, sendResponse);
 	return true; // Indicate that the response is sent asynchronously
+});
+
+// A closed tab's state must not outlive it: its pending events, its queued messages (whose delayed
+// processing would otherwise recreate the buffer it lost) and whatever heartbeat its panel still
+// holds. The panel port's own disconnect, when it arrives later, finds nothing left to clean.
+function cleanupTab(tabId) {
+	delete pendingEvents[tabId];
+	delete pendingInvalidatedAt[tabId];
+	delete connections[tabId];
+	if (heartbeatIntervals[tabId]) {
+		clearInterval(heartbeatIntervals[tabId]);
+		delete heartbeatIntervals[tabId];
+	}
+	const kept = messageQueue.filter((entry) => !(entry.sender && entry.sender.tab && entry.sender.tab.id === tabId));
+	if (kept.length !== messageQueue.length) {
+		logWithTimestamp(`Dropped ${messageQueue.length - kept.length} queued messages for closed tab ${tabId}`);
+	}
+	messageQueue = kept;
+}
+
+chrome.tabs.onRemoved.addListener(cleanupTab);
+
+// Navigation starts a new document. What the previous document held pending is dropped here, and
+// that document's later messages are refused by queuePendingEvent on their older documentId.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+	if (changeInfo.status !== 'loading') return;
+	delete pendingEvents[tabId];
+	pendingInvalidatedAt[tabId] = Date.now();
 });
 
 logWithTimestamp('Background service worker loaded');

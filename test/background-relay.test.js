@@ -20,6 +20,10 @@ function load() {
 				onInstalled: { addListener() {} },
 				onUpdateAvailable: { addListener() {} },
 			},
+			tabs: {
+				onRemoved: capture('removed'),
+				onUpdated: capture('updated'),
+			},
 			alarms: { create() {}, onAlarm: { addListener() {} } },
 		},
 		console: { log() {}, warn() {}, error() {} },
@@ -72,13 +76,13 @@ test('a tab holds at most 250 events for a closed panel, replays them in order, 
 	const { context, openPanel, send } = load();
 	for (let n = 0; n < 260; n++) send(7, n);
 	for (let n = 0; n < 3; n++) send(8, `other-${n}`);
-	expect(runInContext('pendingEvents[7].length', context)).toBe(250);
-	expect(runInContext('pendingEvents[8].length', context)).toBe(3);
+	expect(runInContext('pendingEvents[7].events.length', context)).toBe(250);
+	expect(runInContext('pendingEvents[8].events.length', context)).toBe(3);
 	const events = openPanel(7);
 	const expected = Array.from({ length: 250 }, (_, i) => i + 10);
 	expect(numbers(events())).toEqual(expected);
 	expect(runInContext('7 in pendingEvents', context)).toBe(false);
-	expect(runInContext('pendingEvents[8].length', context)).toBe(3);
+	expect(runInContext('pendingEvents[8].events.length', context)).toBe(3);
 	send(7, 'live');
 	expect(numbers(events()).at(-1)).toBe('live');
 	expect(numbers(events()).length).toBe(251);

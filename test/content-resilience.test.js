@@ -25,7 +25,9 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 async function mount() {
 	const listeners = new Map();
 	const documentListeners = new Map();
+	const windowListeners = new Map();
 	const sent = [];
+	const documentIds = [];
 	const warnings = [];
 	const timers = [];
 	const clock = { now: 1_000_000 };
@@ -40,7 +42,10 @@ async function mount() {
 			},
 			sendMessage(message, callback) {
 				const error = message.type === 'HTMX_EVENT' ? state.fail : null;
-				if (!error) sent.push(message.type === 'HTMX_EVENT' ? message.data.type : message.type);
+				if (!error) {
+					sent.push(message.type === 'HTMX_EVENT' ? message.data.type : message.type);
+					if (message.type === 'HTMX_EVENT') documentIds.push(message.documentId);
+				}
 				globalThis.queueMicrotask(() => {
 					state.lastError = error ?? undefined;
 					try {
@@ -69,6 +74,7 @@ async function mount() {
 		Element: TestElement,
 		Event: globalThis.Event,
 		Response: globalThis.Response,
+		window: { addEventListener: (name, listener) => windowListeners.set(name, listener) },
 		queueMicrotask: (cb) => globalThis.queueMicrotask(cb),
 		setTimeout: (callback, ms) => timers.push({ callback, ms }),
 	});
@@ -94,7 +100,7 @@ async function mount() {
 		timers.splice(0, timers.length, ...timers.filter((timer) => timer.ms !== ms));
 		due.forEach((timer) => timer.callback());
 	};
-	return { fire, fireBroken, sent, warnings, timers, clock, state, captured, runDue };
+	return { fire, fireBroken, sent, documentIds, windowListeners, warnings, timers, clock, state, captured, runDue };
 }
 
 test('capture sends at most 1000 events per window and resumes at the 60000 ms boundary', async () => {
@@ -175,4 +181,27 @@ test('after the context is invalidated nothing more is sent or scheduled', async
 	await settle();
 	expect(sent.length).toBe(sentBefore);
 	expect(timers.length).toBe(0);
+});
+
+// audit-data-architecture-1794580242 and its companion records: a document restored from the
+// back/forward cache keeps its original content script, so it re-stamps itself on pageshow.
+// Without that, its events would carry an older documentId than the tab's navigation time and be
+// dropped as late messages of a document the tab had left.
+test('a back/forward cache restore re-stamps the document so its events keep flowing', async () => {
+	const { fire, documentIds, windowListeners, clock, captured } = await mount();
+	fire();
+	await settle();
+	expect(captured()).toBe(1);
+	const before = documentIds[0];
+	clock.now += 60_000;
+	windowListeners.get('pageshow')({ persisted: true });
+	fire();
+	await settle();
+	expect(captured()).toBe(2);
+	expect(documentIds[1]).toBeGreaterThan(before);
+	// An ordinary pageshow (no restore) keeps the document's identity.
+	windowListeners.get('pageshow')({ persisted: false });
+	fire();
+	await settle();
+	expect(documentIds[2]).toBe(documentIds[1]);
 });

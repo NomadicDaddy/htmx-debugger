@@ -89,6 +89,7 @@ async function mount() {
 		Element: TestElement,
 		Event: globalThis.Event,
 		Response: globalThis.Response,
+		window: { addEventListener() {} },
 		queueMicrotask: (cb) => globalThis.queueMicrotask(cb),
 		setTimeout: (cb) => timers.push(cb),
 	});
