@@ -16,6 +16,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   grouping throw and the element's events never appeared. The event store, its Clear Events reset
   and its navigation reset now use a prototype-free object, and regression tests cover the reserved
   ids, folding, and grouping again after Clear and navigation.
+- The background script's 100-message-per-second relay limit now holds across everything that
+  arrives in that second, not per batch. Before, every arriving message ran its own processing
+  pass with a fresh allowance, so 1,001 messages sent one after another all processed immediately
+  and several busy tabs together could bypass the intended throttle entirely. The budget is now
+  shared: what one pass spends counts against the interval it started in, and the rest waits for
+  a single scheduled drain (one owned timer, so arrivals can neither bypass the wait nor stack
+  duplicate drains), still draining oldest first out of the same bounded queue.
 - The content script now runs one connection verification at a time instead of letting overlapping
   checks each start their own retry chain. Before, every periodic check, disconnected send,
   circuit-breaker recovery and init each created a fresh verification that retried every second

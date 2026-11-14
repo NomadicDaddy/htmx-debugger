@@ -81,7 +81,7 @@ test('closing a tab drops its pending events, its queued messages and its heartb
 	expect(runInContext('7 in pendingEvents', context)).toBe(false);
 	expect(runInContext('messageQueue.some((entry) => entry.sender.tab.id === 7)', context)).toBe(false);
 	// Delayed processing cannot recreate the closed tab's buffer.
-	runInContext('isProcessingQueue = false; processMessageQueue()', context);
+	runInContext('isProcessingQueue = false; drainQueue()', context);
 	expect(runInContext('7 in pendingEvents', context)).toBe(false);
 	// The surviving tab still replays, in order, and only its own events.
 	const events = openPanel(8);

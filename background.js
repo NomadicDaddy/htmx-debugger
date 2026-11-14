@@ -18,14 +18,49 @@ function logWithTimestamp(message, data) {
 	console.log(`[${new Date().toISOString()}] ${message}`, data);
 }
 
-function processMessageQueue() {
-	if (isProcessingQueue || messageQueue.length === 0) return;
+// The relay's rate limit is one shared budget across every arrival in an interval, not a fresh
+// 100-per-call allowance: without that, each arrival ran its own pass and 1,001 sequential
+// messages all processed at once. What a pass spends counts against the interval it started in,
+// and the one scheduled drain for the next interval is owned by one timer, so a burst of arrivals
+// can neither bypass the wait nor stack duplicate drains.
+let intervalStartedAt = 0;
+let intervalUsed = 0;
+let drainTimer = null;
+
+function remainingBudget() {
+	const now = Date.now();
+	if (now - intervalStartedAt >= RATE_LIMIT_INTERVAL) {
+		intervalStartedAt = now;
+		intervalUsed = 0;
+	}
+	return MAX_MESSAGES_PER_INTERVAL - intervalUsed;
+}
+
+function scheduleDrain() {
+	if (drainTimer || isProcessingQueue) return;
+	const waited = Date.now() - intervalStartedAt;
+	drainTimer = setTimeout(drainQueue, Math.max(RATE_LIMIT_INTERVAL - waited, 0));
+}
+
+function drainQueue() {
+	if (isProcessingQueue) return;
+	const budget = remainingBudget();
+	if (budget <= 0 || messageQueue.length === 0) {
+		// Out of budget or nothing to do: the pending drain, if one is scheduled, still stands.
+		if (messageQueue.length > 0) scheduleDrain();
+		return;
+	}
+	// This invocation is the drain, whether the scheduled timer fired it or an arrival did while
+	// budget remained, so the scheduled timer is redundant and comes down.
+	if (drainTimer) {
+		clearTimeout(drainTimer);
+		drainTimer = null;
+	}
 
 	isProcessingQueue = true;
-	const startTime = Date.now();
 	let processedCount = 0;
 
-	while (messageQueue.length > 0 && processedCount < MAX_MESSAGES_PER_INTERVAL) {
+	while (messageQueue.length > 0 && processedCount < budget) {
 		const { message, sender, sendResponse } = messageQueue.shift();
 		try {
 			handleMessage(message, sender, sendResponse);
@@ -35,16 +70,12 @@ function processMessageQueue() {
 			reportError(error);
 		}
 		processedCount++;
-
-		if (Date.now() - startTime >= RATE_LIMIT_INTERVAL) {
-			break;
-		}
 	}
-
+	intervalUsed += processedCount;
 	isProcessingQueue = false;
 
 	if (messageQueue.length > 0) {
-		setTimeout(processMessageQueue, RATE_LIMIT_INTERVAL);
+		scheduleDrain();
 	}
 
 	logWithTimestamp(`Processed ${processedCount} messages. Total messages: ${messageCounter}`);
@@ -56,7 +87,7 @@ function queueMessage(message, sender, sendResponse) {
 		messageQueue.shift();
 	}
 	messageQueue.push({ message, sender, sendResponse });
-	processMessageQueue();
+	drainQueue();
 }
 
 function forwardEventToPanel(tabId, request) {
