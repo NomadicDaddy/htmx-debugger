@@ -141,7 +141,21 @@ function queuePendingEvent(tabId, request) {
 	events.push(request);
 }
 
+// A newer document's announcement can still be waiting in the rate-limited queue when a panel
+// connects (Roger #49138). Note the newest document queued for the tab first, so a held earlier
+// page is retired rather than replayed into the new page's panel.
+function noteQueuedDocuments(tabId) {
+	let newest = null;
+	for (const entry of messageQueue) {
+		const documentId = entry.message && entry.message.documentId;
+		if (entry.sender?.tab?.id !== tabId || typeof documentId !== 'number') continue;
+		if (newest === null || documentId > newest) newest = documentId;
+	}
+	if (newest !== null) noteDocument(tabId, { documentId: newest });
+}
+
 function flushPendingEvents(tabId) {
+	noteQueuedDocuments(tabId);
 	const held = pendingEvents[tabId];
 	if (!held || held.events.length === 0) return;
 

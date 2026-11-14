@@ -114,6 +114,20 @@ test('a new page retires the held events when it announces itself, even with no 
 	expect(replayed(events)).toEqual([]);
 });
 
+test('a panel that connects while the new page check is still queued replays nothing old', () => {
+	const { context, openPanel, send, announce, replayed } = load();
+	send(7, 'old-1', 500_000);
+	// A busy interval (Roger #49138): the new page's check waits in the rate-limited queue while
+	// the panel's init arrives on its own port and flushes at once.
+	runInContext('isProcessingQueue = true', context);
+	announce(7, 2_000_000);
+	expect(runInContext('messageQueue.length', context)).toBe(1);
+	expect(runInContext('pendingEvents[7].events.length', context)).toBe(1);
+	const events = openPanel(7);
+	expect(replayed(events)).toEqual([]);
+	expect(runInContext('7 in pendingEvents', context)).toBe(false);
+});
+
 test('late messages from a page the tab left are refused once the next one announces itself', () => {
 	const { context, openPanel, send, announce, replayed } = load();
 	send(7, 'old-1', 500_000);
