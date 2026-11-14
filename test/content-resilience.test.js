@@ -28,6 +28,7 @@ async function mount() {
 	const windowListeners = new Map();
 	const sent = [];
 	const documentIds = [];
+	const checkIds = [];
 	const warnings = [];
 	const timers = [];
 	const clock = { now: 1_000_000 };
@@ -45,6 +46,7 @@ async function mount() {
 				if (!error) {
 					sent.push(message.type === 'HTMX_EVENT' ? message.data.type : message.type);
 					if (message.type === 'HTMX_EVENT') documentIds.push(message.documentId);
+					if (message.type === 'CONNECTION_TEST') checkIds.push(message.documentId);
 				}
 				globalThis.queueMicrotask(() => {
 					state.lastError = error ?? undefined;
@@ -101,7 +103,7 @@ async function mount() {
 		timers.splice(0, timers.length, ...timers.filter((timer) => timer.ms !== ms));
 		due.forEach((timer) => timer.callback());
 	};
-	return { fire, fireBroken, sent, documentIds, windowListeners, warnings, timers, clock, state, captured, runDue };
+	return { fire, fireBroken, sent, documentIds, checkIds, windowListeners, warnings, timers, clock, state, captured, runDue };
 }
 
 test('capture sends at most 1000 events per window and resumes at the 60000 ms boundary', async () => {
@@ -184,22 +186,29 @@ test('after the context is invalidated nothing more is sent or scheduled', async
 	expect(timers.length).toBe(0);
 });
 
-// audit-data-architecture-1794580242 and its companion records: a document restored from the
-// back/forward cache keeps its original content script, so it re-stamps itself on pageshow.
-// Without that, its events would carry an older documentId than the tab's navigation time and be
-// dropped as late messages of a document the tab had left.
-test('a back/forward cache restore re-stamps the document so its events keep flowing', async () => {
-	const { fire, documentIds, windowListeners, clock, captured } = await mount();
+// audit-data-architecture-1794580242 and its companion records: every page announces its document
+// with the connection check it sends at init, so the background can retire an earlier page's
+// buffer even when the new page has no htmx. A document restored from the back/forward cache keeps
+// its original content script, so it re-stamps itself on pageshow and announces that too; without
+// it, its events would read as an earlier document's and be dropped as late messages.
+test('a back/forward cache restore re-stamps and announces the document', async () => {
+	const { fire, documentIds, checkIds, windowListeners, clock, captured } = await mount();
+	expect(checkIds.length).toBeGreaterThan(0);
+	expect(typeof checkIds[0]).toBe('number');
 	fire();
 	await settle();
 	expect(captured()).toBe(1);
 	const before = documentIds[0];
+	expect(checkIds.at(-1)).toBe(before);
 	clock.now += 60_000;
 	windowListeners.get('pageshow')({ persisted: true });
+	await settle();
+	expect(checkIds.at(-1)).toBeGreaterThan(before);
 	fire();
 	await settle();
 	expect(captured()).toBe(2);
 	expect(documentIds[1]).toBeGreaterThan(before);
+	expect(documentIds[1]).toBe(checkIds.at(-1));
 	// An ordinary pageshow (no restore) keeps the document's identity.
 	windowListeners.get('pageshow')({ persisted: false });
 	fire();

@@ -35,14 +35,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Closing a tab used to leave its held events and queued messages behind for the background
   script's remaining lifetime, and navigating without a panel could replay an earlier page's
   events beside the new one. The background script now removes a closed tab's pending buffer,
-  queued messages and heartbeat state, and a panel that connects after a navigation gets no replay
-  of what the tab held unless that same document has sent an event since.
-  Each captured event carries its document's identity (the content script's load time; a document
-  restored from the back/forward cache re-stamps itself on pageshow), so once a newer document has
-  sent events, a late message from one the tab has left can neither rebuild the lost buffer nor join
-  the newer document's. A same-document navigation, such as `hx-push-url` or a hash change, keeps
-  that document's whole history once its next event arrives, and the current document's events
-  still replay when its panel connects. No new permissions.
+  queued messages and heartbeat state. Every page's content script stamps its startup connection
+  check and its captured events with its document's identity (its load time; a document restored
+  from the back/forward cache re-stamps itself on pageshow and checks again), so a new page retires
+  what the tab held as soon as it loads, even a page without htmx, and a late message from a page
+  the tab has left is refused. A same-document navigation, such as `hx-push-url` or a hash change,
+  keeps that document's whole history, and the current document's events still replay when its
+  panel connects. No new permissions.
 
 ## [1.3.0] - 2026-11-13
 

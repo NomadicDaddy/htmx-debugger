@@ -9,13 +9,16 @@
 		return;
 	}
 	const RELAY_EVENT = 'htmx-debugger:page-detail';
-	// This document instance's identity, stamped on every captured event so the background script
-	// can tell a navigation's new document from a late message of the one it left. A document
-	// restored from the back/forward cache keeps this script instance, so pageshow with persisted
-	// re-stamps it; otherwise its events would read as its earlier self's and be dropped.
+	// This document instance's identity, stamped on every captured event and on the connection check
+	// every page sends at init, so the background script can tell a new document, even one without
+	// htmx, from a late message of the one the tab left. A document restored from the back/forward
+	// cache keeps this script instance, so pageshow with persisted re-stamps it and announces it with
+	// a connection check; otherwise its events would read as its earlier self's and be dropped.
 	let documentId = Date.now();
 	window.addEventListener('pageshow', (event) => {
-		if (event.persisted) documentId = Date.now();
+		if (!event.persisted) return;
+		documentId = Date.now();
+		htmxDebugger.verifyConnection();
 	});
 	// Relayed payloads from page-capture.js, keyed by the event they describe: its type and its
 	// timeStamp, which both worlds read off the same underlying event. A nested htmx event of the
@@ -420,6 +423,7 @@
 						chrome.runtime.sendMessage(
 							{
 								type: 'CONNECTION_TEST',
+								documentId,
 								data: { message: 'Content script connection check' },
 							},
 							() => {

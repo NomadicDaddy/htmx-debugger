@@ -9,10 +9,10 @@ const MAX_PENDING_EVENTS_PER_TAB = 250;
 
 let heartbeatIntervals = {};
 let pendingEvents = {};
-// The newest document each tab has sent a captured event from. An event stamped with an older
-// document was sent by a document the tab has left, so it may not repopulate the pending buffer.
-// A navigation notice does not advance it: tabs.onUpdated can report 'loading' for a same-document
-// navigation (hx-push-url, a hash change), and that document's later events must still buffer.
+// The newest document each tab has sent a captured event or a connection check from. A message
+// stamped with an older document was sent by a document the tab has left. Documents are retired
+// only by a newer one announcing itself, never by tabs.onUpdated: a same-document navigation
+// (hx-push-url, a hash change) can report 'loading' too (Morticia #49119, Roger #49116).
 let newestDocumentId = {};
 
 function logWithTimestamp(message, data) {
@@ -106,30 +106,32 @@ function forwardEventToPanel(tabId, request) {
 	logWithTimestamp(`htmx event sent to panel for tab ${tabId}`);
 }
 
-// Pending events are owned by the document that captured them, and each captured event carries
-// its content script's documentId (its load time; a document restored from the back/forward cache
-// re-stamps itself on pageshow). A newer document supersedes what an earlier one held pending, so
-// navigating without a panel never replays the old page beside the new one, and once a newer
-// document has been seen, an event from an earlier one (a late message) is refused instead of
-// recreating the lost buffer. An event without a documentId (the raw htmx:* message path) joins
-// whatever the tab currently holds.
-function queuePendingEvent(tabId, request) {
+// Pending events are owned by the document that captured them. Every page's content script stamps
+// its connection check and its captured events with its documentId (its load time; a document
+// restored from the back/forward cache re-stamps itself on pageshow). A newer document supersedes
+// what an earlier one held pending as soon as it announces itself, even a page with no htmx, so
+// navigating without a panel never replays the old page as the new one's. Once a newer document
+// has been seen, a message from an earlier one (a late message) is refused. Returns false when the
+// message must be dropped. A message without a documentId (the raw htmx:* path) is always kept.
+function noteDocument(tabId, request) {
 	const documentId = typeof request.documentId === 'number' ? request.documentId : null;
-	if (documentId !== null) {
-		const newest = newestDocumentId[tabId];
-		if (typeof newest === 'number' && documentId < newest) {
-			logWithTimestamp(`Dropping a late message from an earlier document for tab ${tabId}`);
-			return;
-		}
-		newestDocumentId[tabId] = documentId;
+	if (documentId === null) return true;
+	const newest = newestDocumentId[tabId];
+	if (typeof newest === 'number' && documentId < newest) {
+		logWithTimestamp(`Dropping a late message from an earlier document for tab ${tabId}`);
+		return false;
 	}
-
+	newestDocumentId[tabId] = documentId;
 	const held = pendingEvents[tabId];
-	if (!held || (documentId !== null && documentId > held.documentId)) {
-		pendingEvents[tabId] = { documentId, events: [], navigated: false };
-	} else if (documentId !== null && documentId === held.documentId) {
-		// The document that owns the buffer is still sending, so the navigation was within it.
-		held.navigated = false;
+	if (held && (held.documentId === null || documentId > held.documentId)) delete pendingEvents[tabId];
+	return true;
+}
+
+function queuePendingEvent(tabId, request) {
+	if (!noteDocument(tabId, request)) return;
+	if (!pendingEvents[tabId]) {
+		const documentId = typeof request.documentId === 'number' ? request.documentId : null;
+		pendingEvents[tabId] = { documentId, events: [] };
 	}
 
 	const events = pendingEvents[tabId].events;
@@ -142,12 +144,6 @@ function queuePendingEvent(tabId, request) {
 function flushPendingEvents(tabId) {
 	const held = pendingEvents[tabId];
 	if (!held || held.events.length === 0) return;
-	if (held.navigated) {
-		// Nothing has confirmed that the document which captured these is still the tab's page.
-		logWithTimestamp(`Dropping ${held.events.length} pending events from a page the tab may have left`);
-		delete pendingEvents[tabId];
-		return;
-	}
 
 	logWithTimestamp(`Forwarding ${held.events.length} pending htmx events to panel for tab ${tabId}`);
 	held.events.forEach((request) => forwardEventToPanel(tabId, request));
@@ -168,6 +164,7 @@ function handleMessage(request, sender, sendResponse) {
 			}
 		} else if (request.type === 'CONNECTION_TEST') {
 			logWithTimestamp(`Received CONNECTION_TEST from tab ${tabId}`);
+			noteDocument(tabId, request);
 		} else if (tabId in connections) {
 			logWithTimestamp(`Forwarding message to panel for tab ${tabId}:`, request);
 			connections[tabId].postMessage(request);
@@ -267,18 +264,6 @@ function cleanupTab(tabId) {
 }
 
 chrome.tabs.onRemoved.addListener(cleanupTab);
-
-// A navigation may start a new document, or may stay within one: a same-document navigation
-// (hx-push-url, a hash change) can report 'loading' too (Morticia #49102, Roger #49116). So the
-// notice only marks what the tab holds. The next event from the same document clears the mark and
-// keeps its history; a newer document's first event supersedes the buffer; and a panel that
-// connects while the mark still stands gets no replay, so an earlier page never shows as the
-// current one.
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-	if (changeInfo.status !== 'loading') return;
-	const held = pendingEvents[tabId];
-	if (held) held.navigated = true;
-});
 
 logWithTimestamp('Background service worker loaded');
 

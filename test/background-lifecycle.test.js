@@ -62,9 +62,10 @@ function load() {
 		listeners.message(message, { tab: { id: tabId } }, () => {});
 	};
 	const closeTab = (tabId) => listeners.removed(tabId);
-	const navigate = (tabId) => listeners.updated(tabId, { status: 'loading' });
+	// The connection check every page's content script sends at init, stamped with its document.
+	const announce = (tabId, documentId) => listeners.message({ type: 'CONNECTION_TEST', documentId, data: {} }, { tab: { id: tabId } }, () => {});
 	const replayed = (events) => events().map((message) => message.data.n);
-	return { context, openPanel, send, closeTab, navigate, replayed };
+	return { context, openPanel, send, closeTab, announce, replayed, listeners };
 }
 
 test('closing a tab drops its pending events, its queued messages and its heartbeat state', () => {
@@ -99,31 +100,27 @@ test('closing a tab with a panel clears its connection and heartbeat state', () 
 	expect(runInContext('9 in heartbeatIntervals', context)).toBe(false);
 });
 
-test('a navigation with no later event from that document replays nothing to the panel', () => {
-	const { context, openPanel, send, navigate, replayed } = load();
+test('a new page retires the held events when it announces itself, even with no htmx', () => {
+	const { context, openPanel, send, announce, replayed } = load();
 	send(7, 'old-1', 500_000);
 	send(7, 'old-2', 500_000);
 	expect(runInContext('pendingEvents[7].events.length', context)).toBe(2);
-	// Changed expectation (Jimmy, on Roger #49116): the navigation marks the buffer rather than
-	// dropping it, because a same-document navigation reports 'loading' too. Unconfirmed, it is
-	// dropped when a panel connects instead of replaying a page the tab may have left.
-	navigate(7);
-	expect(runInContext('pendingEvents[7].navigated', context)).toBe(true);
+	// Changed design (Jimmy, on Morticia #49119 and Roger #49116): the next document's connection
+	// check retires the buffer, not a tabs.onUpdated 'loading' notice, which a same-document
+	// navigation can report too.
+	announce(7, 2_000_000);
+	expect(runInContext('7 in pendingEvents', context)).toBe(false);
 	const events = openPanel(7);
 	expect(replayed(events)).toEqual([]);
-	expect(runInContext('7 in pendingEvents', context)).toBe(false);
 });
 
-test('late messages from an earlier document never replay beside the next one', () => {
-	const { context, openPanel, send, navigate, replayed } = load();
+test('late messages from a page the tab left are refused once the next one announces itself', () => {
+	const { context, openPanel, send, announce, replayed } = load();
 	send(7, 'old-1', 500_000);
-	navigate(7);
-	// Changed expectation (Jimmy, on Morticia #49102): a navigation notice no longer retires the
-	// document by time, because same-document navigations report 'loading' too. So a late message
-	// from the page just left may join the buffer, but only until the next document's first event.
+	announce(7, 2_000_000);
 	send(7, 'late-1', 500_000);
-	send(7, 'late-2', 500_000);
-	// The current document's events supersede them and replay to the panel that connects later.
+	expect(runInContext('7 in pendingEvents', context)).toBe(false);
+	// The current document's events buffer and replay to the panel that connects later.
 	send(7, 'new-1', 2_000_000);
 	send(7, 'new-2', 2_000_000);
 	const events = openPanel(7);
@@ -131,26 +128,22 @@ test('late messages from an earlier document never replay beside the next one', 
 	expect(runInContext('7 in pendingEvents', context)).toBe(false);
 });
 
-test('once a newer document is seen, an earlier one is refused even after a navigation', () => {
-	const { context, send, navigate } = load();
+test('a connection check from the same document keeps what it holds', () => {
+	const { context, send, announce } = load();
 	send(7, 'a-1', 500_000);
-	send(7, 'b-1', 1_500_000);
-	navigate(7);
-	send(7, 'a-late', 500_000);
-	expect(runInContext('pendingEvents[7].events.map((event) => event.data.n)', context)).toEqual(['b-1']);
+	announce(7, 500_000);
+	expect(runInContext('pendingEvents[7].events.map((event) => event.data.n)', context)).toEqual(['a-1']);
 });
 
 test("a same-document navigation keeps that document's whole history", () => {
-	const { context, openPanel, send, navigate, replayed } = load();
-	// hx-push-url or a hash change can report 'loading' without a new document; htmx fires its own
-	// event after the push, and that event confirms the document is unchanged.
+	const { openPanel, send, replayed, listeners } = load();
+	// hx-push-url or a hash change can report 'loading' without a new document. The background
+	// listens for no such notice, so the document's history before the push stays with it.
 	send(7, 'before-push', 500_000);
-	navigate(7);
-	send(7, 'after-push-1', 500_000);
-	send(7, 'after-push-2', 500_000);
-	expect(runInContext('pendingEvents[7].navigated', context)).toBe(false);
+	expect(listeners.updated).toBeUndefined();
+	send(7, 'after-push', 500_000);
 	const events = openPanel(7);
-	expect(replayed(events)).toEqual(['before-push', 'after-push-1', 'after-push-2']);
+	expect(replayed(events)).toEqual(['before-push', 'after-push']);
 });
 
 test('an event from a newer document supersedes the earlier one without a navigation notice', () => {
