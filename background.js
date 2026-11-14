@@ -126,7 +126,10 @@ function queuePendingEvent(tabId, request) {
 
 	const held = pendingEvents[tabId];
 	if (!held || (documentId !== null && documentId > held.documentId)) {
-		pendingEvents[tabId] = { documentId, events: [] };
+		pendingEvents[tabId] = { documentId, events: [], navigated: false };
+	} else if (documentId !== null && documentId === held.documentId) {
+		// The document that owns the buffer is still sending, so the navigation was within it.
+		held.navigated = false;
 	}
 
 	const events = pendingEvents[tabId].events;
@@ -139,6 +142,12 @@ function queuePendingEvent(tabId, request) {
 function flushPendingEvents(tabId) {
 	const held = pendingEvents[tabId];
 	if (!held || held.events.length === 0) return;
+	if (held.navigated) {
+		// Nothing has confirmed that the document which captured these is still the tab's page.
+		logWithTimestamp(`Dropping ${held.events.length} pending events from a page the tab may have left`);
+		delete pendingEvents[tabId];
+		return;
+	}
 
 	logWithTimestamp(`Forwarding ${held.events.length} pending htmx events to panel for tab ${tabId}`);
 	held.events.forEach((request) => forwardEventToPanel(tabId, request));
@@ -259,14 +268,16 @@ function cleanupTab(tabId) {
 
 chrome.tabs.onRemoved.addListener(cleanupTab);
 
-// A navigation may start a new document, so what the tab held pending is dropped here and never
-// replays beside the next page. It retires nothing by time (Morticia #49102): a same-document
-// navigation also reports 'loading', and its document keeps buffering. A late message from a page
-// the tab really left can refill the buffer only until the next document's first event supersedes
-// it in queuePendingEvent.
+// A navigation may start a new document, or may stay within one: a same-document navigation
+// (hx-push-url, a hash change) can report 'loading' too (Morticia #49102, Roger #49116). So the
+// notice only marks what the tab holds. The next event from the same document clears the mark and
+// keeps its history; a newer document's first event supersedes the buffer; and a panel that
+// connects while the mark still stands gets no replay, so an earlier page never shows as the
+// current one.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 	if (changeInfo.status !== 'loading') return;
-	delete pendingEvents[tabId];
+	const held = pendingEvents[tabId];
+	if (held) held.navigated = true;
 });
 
 logWithTimestamp('Background service worker loaded');
