@@ -10,7 +10,7 @@
 # Reads the pre-push stdin protocol: <local-ref> <local-sha> <remote-ref> <remote-sha> per line.
 #
 # Three checks, in cost order:
-#   1. /.aidd/ is ignored at all.
+#   1. /.aidd/ is ignored at all, wherever a .aidd exists in the work tree.
 #   2. Zero tracked .aidd paths.
 #   3. Zero commits touching .aidd IN THE RANGE BEING PUSHED.
 #
@@ -29,7 +29,9 @@ problems=0
 
 note() { echo "  $*" >&2; }
 
-# A repository with no push remote is "managed": .aidd/ is tracked on purpose. Nothing to guard.
+# Nothing can be published from a repository with no push remote, so there is nothing to guard at
+# push time. Its .aidd is still untracked like every other repository's (Phillip #21448), and the
+# pre-commit hooks refuse a commit that stages it.
 if ! git remote -v 2>/dev/null | grep -q '(push)'; then
 	exit 0
 fi
@@ -37,16 +39,22 @@ fi
 # --- Check 1: the blanket rule exists at all -------------------------------------------------
 # --no-index because a TRACKED file is never reported as ignored, which would make this pass
 # vacuously on exactly the repositories that most need it.
-if ! git check-ignore -q --no-index .aidd/probe 2>/dev/null; then
+#
+# Only where a .aidd exists in the work tree. Since 0.6.8 the push guards reach every repository,
+# and one that has never had .aidd has nothing to ignore; asking it for the rule would put a rule
+# for a folder it must never have into it. The moment a .aidd appears, this check runs again,
+# before it can be committed, and checks 2 and 3 run everywhere regardless.
+top=$(git rev-parse --show-toplevel)
+if [ -e "$top/.aidd" ] && ! git check-ignore -q --no-index .aidd/probe 2>/dev/null; then
 	note "no ignore rule covers .aidd/ — add a root-anchored /.aidd/ rule"
 	problems=1
 fi
 
 # --- Check 2: nothing tracked ------------------------------------------------------------------
-tracked=$(git ls-files .aidd | head -5)
+tracked=$(git ls-files ':(icase).aidd' | head -5)
 if [ -n "$tracked" ]; then
-	note "$(git ls-files .aidd | wc -l | tr -d ' ') tracked .aidd path(s); index-only removal required:"
-	note "  git rm --cached -r .aidd"
+	note "$(git ls-files ':(icase).aidd' | wc -l | tr -d ' ') tracked .aidd path(s); index-only removal required:"
+	note "  git rm --cached -r ':(icase).aidd'"
 	problems=1
 fi
 
@@ -61,7 +69,7 @@ rev_list_checked() {
 	local rc=0
 	# Deliberately not a subshell: `problems` and REV_OUT must survive into the caller.
 	set +e
-	REV_OUT=$(git rev-list "$@" -- .aidd 2>&1)
+	REV_OUT=$(git rev-list "$@" -- ':(icase).aidd' 2>&1)
 	rc=$?
 	set -e
 	return "$rc"

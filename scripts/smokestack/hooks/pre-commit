@@ -2,14 +2,14 @@
 # Leak-guard-only pre-commit, for repositories that cannot satisfy the full hook's script-name
 # contract.
 #
-# The canonical .githooks/pre-commit runs `bun run smoke:qc:fast`, and `bun run check:licenses` when
+# The canonical pre-commit runs `bun run smoke:qc:fast`, and `bun run check:licenses` when
 # a dependency manifest is staged. Those names are a contract, not an implementation: a carrier is
 # free to define them however it likes. But a hook that calls a script the repository does not
 # define fails EVERY commit instead of guarding it, and a hook that fails every commit gets
 # uninstalled rather than fixed — taking the leak guard with it.
 #
 # So repositories with no package.json, or with no qc chain behind those two names, get this file
-# instead. The security tier is identical: the same .githooks/leak-guard.sh, byte-identical to every
+# instead. The security tier is identical: the same leak-guard.sh, byte-identical to every
 # other carrier's, scanning the same staged index diff. Only the static checks are absent, and those
 # were never the reason this hook exists.
 #
@@ -41,9 +41,43 @@ fi
 # Cleared so a git command run from inside this hook resolves bash for its own hooks afresh.
 unset GITHOOK_BASH_RESOLVED
 
+# From here on this runs under the bash the block above re-executed into. Plain shellcheck reads the
+# #!/bin/sh line and lints the whole file as POSIX sh, so each bash-only line below says so.
+# shellcheck disable=SC3040 # bash, after the re-exec above
 set -euo pipefail
 
+# The guard sits beside this hook: scripts/smokestack/hooks in a repository that takes it, and
+# .githooks in smokestack itself.
+hooks_dir="$(dirname "$0")"
+
+# .aidd stays untracked in every repository (Phillip #21448). A repository with no push remote never
+# runs the pre-push history guard, so this is what stops `git add -f` from tracking it again (#21477).
+# It reads the index, so ignored .aidd files on disk never count, and it refuses only additions and
+# changes: removing .aidd from the index is how a repository untracks it. Read into a variable so a
+# pipe closed early under pipefail cannot skip it.
+staged_aidd=$(git diff --cached --name-only --diff-filter=ACMRT -- ':(icase).aidd')
+if [ -n "$staged_aidd" ]; then
+	echo "x pre-commit: this commit stages .aidd metadata, which stays untracked in every repository:" >&2
+	printf '%s\n' "$staged_aidd" | sed 's/^/    /' >&2
+	echo "  Untrack it with: git rm -r --cached ':(icase).aidd'" >&2
+	exit 1
+fi
+
 echo "pre-commit: leak-guard"
-bash .githooks/leak-guard.sh
+bash "$hooks_dir/leak-guard.sh"
+
+# The repository's own pre-commit, kept in .githooks, runs after ours. git runs hooks from one
+# folder, and in a repository that takes this file that folder is scripts/smokestack/hooks, so
+# nothing else would run it. A file there carrying smokestack's ownership line is a delivered copy
+# (in smokestack itself, this file), never the repository's own, and is not run.
+own_hook=".githooks/$(basename "$0")"
+if [ -f "$own_hook" ] && ! grep -q 'smokestack owns this file' "$own_hook"; then
+	if [ -x "$own_hook" ]; then
+		echo "pre-commit: $own_hook"
+		"$own_hook" "$@"
+	else
+		echo "pre-commit: $own_hook is not executable, so it was not run" >&2
+	fi
+fi
 
 echo "pre-commit: passed"

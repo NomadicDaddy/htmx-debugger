@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+// smokestack owns this file and seeds it with `bun run shared-core:write`: a repository that lacks
+// it is given a copy, and from then on that copy is the repository's own.
+
 // Runs a POSIX shell script through a real bash, without trusting PATH to supply one.
 //
 // On Windows, C:\Windows\System32\bash.exe is the WSL launcher, and it shadows Git's bash for
@@ -11,9 +14,15 @@
 // therefore explicit: Git's own bash, found the way git itself reports where it lives, and the
 // System32 launcher never.
 //
-// The shell scripts this runs (.githooks/leak-guard-setup.sh, scripts/check-leak-guard.sh) are
-// kept byte-identical across the aidd, spernakit, and starsync repositories, so the portability
-// fix cannot live inside them. It lives here, in the repository-local script that invokes them.
+// The shell scripts this runs are the leak guard's setup and check scripts: in smokestack
+// .githooks/leak-guard-setup.sh and scripts/check-leak-guard.sh, and in a repository that takes
+// them scripts/smokestack/hooks/leak-guard-setup.sh and scripts/smokestack/check-leak-guard.sh.
+// They are delivered byte-identical, so the portability fix cannot live inside them. It lives
+// here, in the script that invokes them.
+//
+// This file is therefore seeded, not synced. scripts/shared-core-manifest.json lists it in the
+// leak-guard-scripts group as `seeded`: the sync writes it into a repository that lacks it and
+// never overwrites one that has it, so a repository may change its own copy.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -56,7 +65,7 @@ function resolveBash(): string {
 
 const [script, ...forwarded] = argv.slice(2);
 if (script === undefined) {
-	console.error('run-bash: usage: bun ./scripts/run-bash.ts <script.sh> [args...]');
+	console.error('run-bash: usage: bun ./scripts/smokestack/run-bash.ts <script.sh> [args...]');
 	exit(1);
 }
 

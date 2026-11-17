@@ -47,6 +47,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Development tooling: prettier 3.10.1 and eslint 10.15.0, now pinned to exact versions. Nothing in
   the extension itself changes.
+- Development tooling: the git hooks and leak-guard scripts now live under `scripts/smokestack/`,
+  where smokestack delivers them, and `core.hooksPath` points at `scripts/smokestack/hooks`. The old
+  copies in `.githooks/` and `scripts/` are gone. Nothing in the extension itself changes.
 
 ## [1.3.0] - 2026-11-13
 

@@ -20,8 +20,8 @@
 		"lint": "eslint .",
 		"test": "bun test",
 		"build": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass \"./.build.ps1\"",
-		"prepare": "(git config core.hooksPath .githooks && bun ./scripts/run-bash.ts .githooks/leak-guard-setup.sh) || true",
-		"check:leak-guard": "bun ./scripts/run-bash.ts scripts/check-leak-guard.sh"
+		"prepare": "bun ./scripts/smokestack/run-bash.ts scripts/smokestack/hooks/leak-guard-setup.sh",
+		"check:leak-guard": "bun ./scripts/smokestack/run-bash.ts scripts/smokestack/check-leak-guard.sh"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
