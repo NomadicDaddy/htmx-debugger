@@ -160,20 +160,58 @@ lane_begin() {
 
 # Waits for lane $1, the first process in lane_pids, prints what it said, and adds its failures. Its
 # exit status counts too, even with a count written: the count is written before the lane's EXIT
-# trap runs, and a lane that then exits non-zero has not passed (Roger, a0f143e).
+# trap runs, and a lane that then exits non-zero has not passed (Roger, a0f143e). A missing output,
+# error or count file is a FAIL naming the file and wait's raw status, never a stop: under set -e a
+# bare cat of it ended the self-test with no line saying why (Hugo #64558). The status is reported,
+# not explained: in Git Bash a child that exits 127 and a pid wait does not know both give 127
+# (Roger #64631).
 lane_collect() {
-	local pid="${lane_pids%% *}" status=0
+	local pid="${lane_pids%% *}" status=0 said='' how part missing=0 waited=0 count
 	# The pid leaves lane_pids only once the lane has ended: stopped during this wait, the self-test's
-	# EXIT trap must still find the lane to stop it (Morticia on 02cefb3).
-	wait "$pid" || status=$?
-	lane_pids="${lane_pids#"$pid"}" && lane_pids="${lane_pids# }"
-	cat "$lanes/$1.out"
-	cat "$lanes/$1.err" >&2
-	if [ -f "$lanes/$1.failures" ]; then failures=$((failures + $(cat "$lanes/$1.failures"))); fi
-	if [ "$status" -ne 0 ] || [ ! -f "$lanes/$1.failures" ]; then
-		echo "check-leak-guard: FAIL - the $1 lane ended with exit $status" >&2
-		failures=$((failures + 1))
+	# EXIT trap must still find the lane to stop it (Morticia on 02cefb3). wait's own diagnostic
+	# goes to a file: a command substitution would run it in a subshell, with no child to wait for.
+	# A file that cannot be opened skips the whole group, so `waited` says whether wait ran; if not,
+	# it runs again without the file, and the pid stays tracked until it has (Roger on 1700196d).
+	{
+		waited=1
+		wait "$pid" || status=$?
+	} 2>"$lanes/$1.wait" || :
+	if [ "$waited" -eq 0 ]; then
+		wait "$pid" || status=$?
+		said="; wait's own diagnostic could not be kept in $1.wait"
+	elif [ -s "$lanes/$1.wait" ]; then
+		said="; wait said: $(tr '\n' ' ' <"$lanes/$1.wait")"
 	fi
+	lane_pids="${lane_pids#"$pid"}" && lane_pids="${lane_pids# }"
+	how="exit $status"
+	if [ "$status" -eq 127 ]; then
+		how='exit 127, which is ambiguous: the lane exited 127, or wait did not know its pid'
+	fi
+	for part in out err failures; do
+		if [ ! -f "$lanes/$1.$part" ]; then
+			echo "check-leak-guard: FAIL - the $1 lane left no $1.$part (wait gave $how$said)" >&2
+			missing=1
+		fi
+	done
+	if [ -f "$lanes/$1.out" ]; then cat "$lanes/$1.out"; fi
+	if [ -f "$lanes/$1.err" ]; then cat "$lanes/$1.err" >&2; fi
+	# A lane killed mid-write leaves its count empty or partial, and arithmetic on that would
+	# stop the self-test under set -e with no line saying why (Morticia #67701). Only a plain
+	# number is added, read in base 10 so a leading zero is not octal; anything else is a FAIL.
+	if [ -f "$lanes/$1.failures" ]; then
+		count="$(cat "$lanes/$1.failures" 2>/dev/null)" || count=''
+		if [[ "$count" =~ ^[0-9]+$ ]]; then
+			failures=$((failures + 10#$count))
+		else
+			echo "check-leak-guard: FAIL - the $1 lane left an unreadable $1.failures" \
+				"(wait gave $how$said)" >&2
+			missing=1
+		fi
+	fi
+	if [ "$status" -ne 0 ]; then
+		echo "check-leak-guard: FAIL - the $1 lane ended with $how$said" >&2
+	fi
+	if [ "$status" -ne 0 ] || [ "$missing" -ne 0 ]; then failures=$((failures + 1)); fi
 }
 
 # Stages $2 as file content and runs the guard with pattern file $1.
