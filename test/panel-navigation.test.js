@@ -1,14 +1,11 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
+import { PANEL_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // remediation-20261113-htmx4-first-request-untimed-in-native-panel: Chrome fires onNavigated for
 // the page the panel opened on, a moment after it opens. The panel clears its store only when the
 // inspected document changed (its performance.timeOrigin), so a request in flight keeps its first
 // events and its start time.
-const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
-const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 function loadPanel() {
 	const inert = { addEventListener() {}, appendChild() {}, children: [], classList: { add() {}, remove() {}, toggle() {} } };
@@ -34,8 +31,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
-	runInContext(a11ySource, context);
-	runInContext(panelSource, context);
+	runScripts(context, PANEL_SCRIPTS);
 	runInContext('updateDebugInfo = () => {}; updateConnectionStatus = () => {}; globalThis.__inits = 0; initializePanel = () => __inits++;', context);
 	return { context, page };
 }

@@ -1,18 +1,13 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
+import { PANEL_SCRIPTS, runBackground, runScripts } from './runtime-scripts.js';
 
 // audit-techdebt-1794579879: one envelope per hop. content.js sends a captured event to the
 // background as HTMX_EVENT; the background forwards it to the panel as HTMX_EVENT_FOR_PANEL. The
 // htmx event name, htmx 2 camel-case or htmx 4 colon-separated, travels inside data.type. The
 // old aliases (a raw htmx:* message type at the background, HTMX_EVENT or HTMX_DEBUG_INFO at the
 // panel) no longer enter captured-event handling.
-const backgroundSource = readFileSync(new URL('../background.js', import.meta.url), 'utf8');
-const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
-const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
-
-function loadBackground() {
+async function loadBackground() {
 	const listeners = {};
 	const capture = (name) => ({ addListener: (listener) => (listeners[name] = listener) });
 	const timers = [];
@@ -48,7 +43,7 @@ function loadBackground() {
 		clearInterval() {},
 		addEventListener() {},
 	});
-	runInContext(backgroundSource, context);
+	await runBackground(context);
 	const received = [];
 	const port = {
 		name: 'panel',
@@ -88,24 +83,23 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
-	runInContext(a11ySource, context);
-	runInContext(panelSource, context);
+	runScripts(context, PANEL_SCRIPTS);
 	runInContext('updateConnectionStatus = () => {}; updateDebugInfo = () => {}; addDebugMessage = () => {};', context);
 	return context;
 }
 
 const target = { tagName: 'DIV', id: 'out', className: '', attributes: [] };
 
-test('the background forwards HTMX_EVENT to the panel as HTMX_EVENT_FOR_PANEL, keeping data.type', () => {
-	const { send, drainOut, captured } = loadBackground();
+test('the background forwards HTMX_EVENT to the panel as HTMX_EVENT_FOR_PANEL, keeping data.type', async () => {
+	const { send, drainOut, captured } = await loadBackground();
 	send({ type: 'HTMX_EVENT', data: { type: 'htmx:afterRequest', target } });
 	send({ type: 'HTMX_EVENT', data: { type: 'htmx:after:request', target } });
 	drainOut();
 	expect(captured().map((message) => message.data.type)).toEqual(['htmx:afterRequest', 'htmx:after:request']);
 });
 
-test('a raw htmx:* message type is no longer treated as a captured event by the background', () => {
-	const { send, drainOut, captured } = loadBackground();
+test('a raw htmx:* message type is no longer treated as a captured event by the background', async () => {
+	const { send, drainOut, captured } = await loadBackground();
 	send({ type: 'HTMX_EVENT', data: { type: 'htmx:load', target } });
 	send({ type: 'htmx:load', data: { type: 'htmx:load', target } });
 	drainOut();

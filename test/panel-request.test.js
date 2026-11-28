@@ -1,13 +1,11 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
+import { loadRenderedPanel } from './panel-dom.js';
+import { PANEL_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // devtools-event-panel criteria 12-14: the panel reads a request's verb, path, status
 // and response headers from where htmx puts them. The event shapes below are the ones the 11-13
 // live probe captured (D:/applications/htmx-debugger/.aidd/reports/detail-probe/).
-const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
-const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 function loadPanel() {
 	// Click listeners per element id, so a test can press Clear Events the way the panel wired it.
@@ -49,8 +47,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
-	runInContext(a11ySource, context);
-	runInContext(panelSource, context);
+	runScripts(context, PANEL_SCRIPTS);
 	return { context, page, click };
 }
 
@@ -188,4 +185,49 @@ test('after a navigation reset, reserved ids still group and no inherited key ex
 	context.handleHtmxEvent(reservedIdEvent('toString', 'new-1'));
 	expect(runInContext('eventGroups.toString', context)).toHaveLength(1);
 	expect(runInContext('eventGroups.toString[0].timestamps', context)).toEqual(['new-1']);
+});
+
+// audit-complication-1794579430 (createEventElement): an entry's sections render in order, the
+// target section only for an event with a target, and Full Event Data opens, and stays open and
+// focused across the re-render updateDebugInfo does for every event, through the same selectors.
+test('an entry renders its target and Full Event Data sections, and keeps them across re-renders', () => {
+	const { context, document, byId } = loadRenderedPanel();
+	const hxTarget = {
+		tagName: 'BUTTON',
+		id: 'save',
+		className: 'primary',
+		attributes: [],
+		hxAttributes: [{ name: 'hx-post', value: '/save' }],
+		markup: '<button id="save"></button>',
+	};
+	context.handleHtmxEvent({ type: 'htmx:afterRequest', timestamp: 't1', target: hxTarget, detail: { requestConfig: { verb: 'post', path: '/save' } } });
+	context.handleHtmxEvent({ type: 'htmx:load', timestamp: 't2', target: { tagName: 'DIV', id: '', className: '', attributes: [] }, detail: {} });
+	context.handleHtmxEvent({ type: 'htmx:trigger', timestamp: 't3', detail: { note: 'no target' } });
+	const entries = () => byId['debug-info'].querySelectorAll('.htmx-event');
+	const sections = (entry) => entry.querySelector('.event-content').children.map((child) => child.className || child.tagName);
+	const [populated, plain, targetless] = entries();
+	expect(sections(populated)).toEqual(['DIV', 'request-info', 'snapshot-info mt-4', 'H4', 'full-data-content hidden']);
+	const targetLines = populated.querySelector('.event-content').children[0].children.map((child) => child.textContent);
+	expect(targetLines).toEqual(['Target Element:', 'Tag: BUTTON', 'ID: save', 'Class: primary', 'HX Attributes:', 'hx-post: /save']);
+	expect(plain.querySelector('.event-content').children[0].textContent).toBe('Target Element:Tag: DIVID: N/AClass: N/ANo HX attributes found.');
+	expect(sections(targetless)).toEqual(['H4', 'full-data-content hidden']);
+	expect(targetless.textContent).not.toContain('Target Element:');
+
+	const toggle = () => entries()[0].querySelector('.full-data-toggle');
+	const fullData = () => entries()[0].querySelector('.full-data-content');
+	expect(JSON.parse(fullData().textContent).request).toEqual({ verb: 'POST', path: '/save', status: null, headers: null });
+	expect(toggle().getAttribute('aria-expanded')).toBe('false');
+	toggle().click();
+	toggle().focus();
+	expect(toggle().getAttribute('aria-expanded')).toBe('true');
+	expect(fullData().classList.contains('hidden')).toBe(false);
+	const before = toggle();
+	context.handleHtmxEvent({ type: 'htmx:trigger', timestamp: 't4', detail: { note: 'another' } });
+	expect(toggle()).not.toBe(before);
+	expect(toggle().getAttribute('aria-expanded')).toBe('true');
+	expect(fullData().classList.contains('hidden')).toBe(false);
+	expect(document.activeElement).toBe(toggle());
+	expect(toggle().dataset.focusKey).toBe('full|save|0');
+	toggle().click();
+	expect(fullData().classList.contains('hidden')).toBe(true);
 });

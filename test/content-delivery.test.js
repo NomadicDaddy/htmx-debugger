@@ -1,14 +1,11 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers';
-import { URL } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
+import { createContext } from 'node:vm';
+import { CONTENT_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // remediation-20261113-htmx4-first-request-untimed-in-native-panel: the native pass saw a whole
 // request's events except finally:request never reach the panel. One failed send set isConnected
 // false, and sendMessage then dropped every event until a reconnect round trip finished.
-const coreSource = readFileSync(new URL('../capture-core.js', import.meta.url), 'utf8');
-const source = readFileSync(new URL('../content.js', import.meta.url), 'utf8');
 
 class TestElement {
 	get attributes() {
@@ -94,8 +91,7 @@ async function mount() {
 		setTimeout: (cb) => timers.push(cb),
 		clearTimeout() {},
 	});
-	runInContext(coreSource, context);
-	runInContext(source, context);
+	runScripts(context, CONTENT_SCRIPTS);
 	documentListeners.get('DOMContentLoaded')();
 	await new Promise((resolve) => setImmediate(resolve));
 	const fire = (type, timeStamp = Math.random() * 1000) => listeners.get(type)({ type, timeStamp, target: new TestElement(), detail: {} });

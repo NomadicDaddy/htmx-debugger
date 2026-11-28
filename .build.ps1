@@ -26,7 +26,12 @@ New-Item -ItemType Directory -Path './releases' -Force | Out-Null
 
 '# copy distribution files'
 Copy-Item -Path '.\background.js' -Destination './dist/background.js' -Force -Verbose
+Copy-Item -Path '.\background-log.js' -Destination './dist/background-log.js' -Force -Verbose
+Copy-Item -Path '.\background-tabs.js' -Destination './dist/background-tabs.js' -Force -Verbose
 Copy-Item -Path '.\capture-core.js' -Destination './dist/capture-core.js' -Force -Verbose
+Copy-Item -Path '.\capture-serialize.js' -Destination './dist/capture-serialize.js' -Force -Verbose
+Copy-Item -Path '.\content-relay.js' -Destination './dist/content-relay.js' -Force -Verbose
+Copy-Item -Path '.\content-connection.js' -Destination './dist/content-connection.js' -Force -Verbose
 Copy-Item -Path '.\content.js' -Destination './dist/content.js' -Force -Verbose
 Copy-Item -Path '.\page-capture.js' -Destination './dist/page-capture.js' -Force -Verbose
 Copy-Item -Path '.\devtools.html' -Destination './dist/devtools.html' -Force -Verbose
@@ -38,6 +43,9 @@ Copy-Item -Path '.\htmx-debugger-logo-48.png' -Destination './dist/htmx-debugger
 Copy-Item -Path '.\output.css' -Destination './dist/output.css' -Force -Verbose
 Copy-Item -Path '.\panel.html' -Destination './dist/panel.html' -Force -Verbose
 Copy-Item -Path '.\panel-a11y.js' -Destination './dist/panel-a11y.js' -Force -Verbose
+Copy-Item -Path '.\panel-render.js' -Destination './dist/panel-render.js' -Force -Verbose
+Copy-Item -Path '.\panel-request.js' -Destination './dist/panel-request.js' -Force -Verbose
+Copy-Item -Path '.\panel-connection.js' -Destination './dist/panel-connection.js' -Force -Verbose
 Copy-Item -Path '.\panel.js' -Destination './dist/panel.js' -Force -Verbose
 Copy-Item -Path '.\readme.md' -Destination './dist/readme.md' -Force -Verbose
 Copy-Item -Path '.\LICENSE' -Destination './dist/LICENSE' -Force -Verbose

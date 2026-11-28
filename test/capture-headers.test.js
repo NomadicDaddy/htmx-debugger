@@ -1,18 +1,15 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
+import { CAPTURE_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // remediation-20261113-firefox-drops-events-with-headers: in Firefox the content script reads
 // htmx 4's detail through an X-ray view, and the iterator a page Headers object's entries()
 // returns there has next() but can't be spread or iterated from the content script. Phillip's
 // hand check (Room #47314) showed every such event thrown away with "input.entries() is not
 // iterable" at sanitizeDetail. These stand-ins reproduce that shape without Firefox.
-const coreSource = readFileSync(new URL('../capture-core.js', import.meta.url), 'utf8');
-
 function loadCore() {
 	const context = createContext({ console });
-	runInContext(coreSource, context);
+	runScripts(context, CAPTURE_SCRIPTS);
 	return runInContext('__htmxDebuggerCore', context);
 }
 

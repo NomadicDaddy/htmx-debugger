@@ -1,14 +1,11 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers';
-import { URL } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
+import { createContext } from 'node:vm';
+import { CONTENT_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // content.js's safety limits: the capture window, the error circuit breaker, one warning for
 // payloads that can't be cloned, and a full stop once the extension context is gone. Each limit
 // is checked after a control proving that, in the same harness, an ordinary event does arrive.
-const coreSource = readFileSync(new URL('../capture-core.js', import.meta.url), 'utf8');
-const source = readFileSync(new URL('../content.js', import.meta.url), 'utf8');
 
 class TestElement {
 	get attributes() {
@@ -81,8 +78,7 @@ async function mount() {
 		setTimeout: (callback, ms) => timers.push({ callback, ms }),
 		clearTimeout() {},
 	});
-	runInContext(coreSource, context);
-	runInContext(source, context);
+	runScripts(context, CONTENT_SCRIPTS);
 	documentListeners.get('DOMContentLoaded')();
 	await settle();
 	let stamp = 0;

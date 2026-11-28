@@ -1,16 +1,13 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
+import { createContext } from 'node:vm';
+import { runBackground } from './runtime-scripts.js';
 
 // audit-data-architecture-1794580242: the relay's 100-message rate limit is one shared budget
 // across every arrival in an interval, not a fresh allowance per pass. More than 100 messages
 // submitted at one clock value must process 100 and wait; arrivals during the wait cannot bypass
 // it or stack a second drain; the queue keeps the newest 1000 on overflow; and everything left
 // drains in order across the following intervals.
-const source = readFileSync(new URL('../background.js', import.meta.url), 'utf8');
-
-function load() {
+async function load() {
 	const listeners = {};
 	const capture = (name) => ({ addListener: (listener) => (listeners[name] = listener) });
 	const timers = [];
@@ -49,7 +46,7 @@ function load() {
 		clearInterval() {},
 		addEventListener() {},
 	});
-	runInContext(source, context);
+	const probe = await runBackground(context);
 	// A panel port for one tab, recording what reaches it in order.
 	const openPanel = (tabId) => {
 		const received = [];
@@ -70,35 +67,35 @@ function load() {
 		timers.splice(0).forEach((timer) => timer.callback());
 	};
 	const replayed = (events) => events().map((message) => message.data.n);
-	return { context, openPanel, send, advance, replayed, timers };
+	return { probe, openPanel, send, advance, replayed, timers };
 }
 
-test('more than 100 messages at one clock value process 100 and wait, with one owned drain', () => {
-	const { context, openPanel, send, advance, replayed, timers } = load();
+test('more than 100 messages at one clock value process 100 and wait, with one owned drain', async () => {
+	const { probe, openPanel, send, advance, replayed, timers } = await load();
 	const events = openPanel(2);
 	for (let n = 0; n < 350; n++) send(2, n);
 	// Only the interval's budget has been spent, and exactly one drain is scheduled for the rest.
 	expect(replayed(events)).toHaveLength(100);
-	expect(runInContext('messageQueue.length', context)).toBe(250);
+	expect(probe('messageQueue.length')).toBe(250);
 	expect(timers.length).toBe(1);
 	// New arrivals during the wait neither bypass the interval nor stack a second drain.
 	for (let n = 350; n < 400; n++) send(2, n);
 	expect(timers.length).toBe(1);
-	expect(runInContext('messageQueue.length', context)).toBe(300);
+	expect(probe('messageQueue.length')).toBe(300);
 	// Each subsequent interval processes at most 100 more, in order, until the queue drains.
 	advance();
 	expect(replayed(events)).toHaveLength(200);
-	expect(runInContext('messageQueue.length', context)).toBe(200);
+	expect(probe('messageQueue.length')).toBe(200);
 	expect(timers.length).toBe(1);
 	advance();
 	advance();
 	advance();
 	expect(replayed(events)).toHaveLength(400);
-	expect(runInContext('messageQueue.length', context)).toBe(0);
+	expect(probe('messageQueue.length')).toBe(0);
 });
 
-test('a drain that fires before the budget renews schedules the next one', () => {
-	const { context, openPanel, send, advance, replayed, timers } = load();
+test('a drain that fires before the budget renews schedules the next one', async () => {
+	const { probe, openPanel, send, advance, replayed, timers } = await load();
 	const events = openPanel(5);
 	for (let n = 0; n < 150; n++) send(5, n);
 	expect(timers.length).toBe(1);
@@ -109,21 +106,21 @@ test('a drain that fires before the budget renews schedules the next one', () =>
 	expect(timers.length).toBe(1);
 	advance();
 	expect(replayed(events)).toHaveLength(150);
-	expect(runInContext('messageQueue.length', context)).toBe(0);
+	expect(probe('messageQueue.length')).toBe(0);
 });
 
-test('the queue keeps the newest 1000 on overflow, oldest dropped first', () => {
-	const { context, send } = load();
+test('the queue keeps the newest 1000 on overflow, oldest dropped first', async () => {
+	const { probe, send } = await load();
 	// Hold processing, as while a batch is still running, so the queue itself has to bound them.
-	runInContext('isProcessingQueue = true', context);
+	probe('isProcessingQueue = true');
 	for (let n = 0; n < 1001; n++) send(3, n);
-	expect(runInContext('messageQueue.length', context)).toBe(1000);
-	expect(runInContext('messageQueue[0].message.data.n', context)).toBe(1);
-	expect(runInContext('messageQueue.at(-1).message.data.n', context)).toBe(1000);
+	expect(probe('messageQueue.length')).toBe(1000);
+	expect(probe('messageQueue[0].message.data.n')).toBe(1);
+	expect(probe('messageQueue.at(-1).message.data.n')).toBe(1000);
 });
 
-test('a queue draining across intervals keeps the oldest-first order', () => {
-	const { context, openPanel, send, advance, replayed } = load();
+test('a queue draining across intervals keeps the oldest-first order', async () => {
+	const { probe, openPanel, send, advance, replayed } = await load();
 	const events = openPanel(4);
 	for (let n = 0; n < 120; n++) send(4, n);
 	expect(replayed(events)).toHaveLength(100);
@@ -132,5 +129,5 @@ test('a queue draining across intervals keeps the oldest-first order', () => {
 	// The order survived the wait: the first 100 are the first sent, the tail follows in step.
 	expect(replayed(events).slice(0, 3)).toEqual([0, 1, 2]);
 	expect(replayed(events).slice(-2)).toEqual([118, 119]);
-	expect(runInContext('messageQueue.length', context)).toBe(0);
+	expect(probe('messageQueue.length')).toBe(0);
 });

@@ -1,13 +1,9 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
+import { CAPTURE_SCRIPTS, PANEL_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // devtools-event-panel criteria 15-17 and htmx-event-capture 19: the snapshot shows bounded markup, a
 // swap shows its Before and After, and a target that failed to serialize still reaches the panel.
-const coreSource = readFileSync(new URL('../capture-core.js', import.meta.url), 'utf8');
-const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
-const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 class TestElement {
 	constructor(markup, attributes = [{ name: 'id', value: 'out' }]) {
@@ -30,7 +26,7 @@ class TestElement {
 
 function loadCore() {
 	const context = createContext({ console, Element: TestElement });
-	runInContext(coreSource, context);
+	runScripts(context, CAPTURE_SCRIPTS);
 	return runInContext('__htmxDebuggerCore', context);
 }
 
@@ -48,8 +44,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
-	runInContext(a11ySource, context);
-	runInContext(panelSource, context);
+	runScripts(context, PANEL_SCRIPTS);
 	runInContext('updateDebugInfo = () => {};', context);
 	return context;
 }

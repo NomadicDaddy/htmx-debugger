@@ -1,12 +1,9 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
+import { PANEL_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // remediation-20261113-panel-says-disconnected-while-events-arrive: every message over the port
 // marks the connection live, so the header doesn't read "Disconnected" beside arriving events.
-const a11ySource = readFileSync(new URL('../panel-a11y.js', import.meta.url), 'utf8');
-const panelSource = readFileSync(new URL('../panel.js', import.meta.url), 'utf8');
 
 function loadPanel() {
 	const inert = { addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} } };
@@ -22,8 +19,7 @@ function loadPanel() {
 		setInterval() {},
 		Date,
 	});
-	runInContext(a11ySource, context);
-	runInContext(panelSource, context);
+	runScripts(context, PANEL_SCRIPTS);
 	runInContext('globalThis.__status = []; updateConnectionStatus = (s) => __status.push(s); updateDebugInfo = () => {}; addDebugMessage = () => {};', context);
 	return context;
 }

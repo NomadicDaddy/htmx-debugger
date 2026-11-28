@@ -1,11 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers';
-import { URL } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
-
-const coreSource = readFileSync(new URL('../capture-core.js', import.meta.url), 'utf8');
-const source = readFileSync(new URL('../content.js', import.meta.url), 'utf8');
+import { createContext } from 'node:vm';
+import { CONTENT_SCRIPTS, runScripts } from './runtime-scripts.js';
 
 // audit-architecture-1794579033 and audit-data-architecture-1794580242: one connection
 // verification at a time, shared by every caller and owning one retry timer — quick retries at
@@ -81,8 +77,7 @@ async function mountCheckingConnection() {
 			if (index !== -1) timers.splice(index, 1);
 		},
 	});
-	runInContext(coreSource, context);
-	runInContext(source, context);
+	runScripts(context, CONTENT_SCRIPTS);
 	documentListeners.get('DOMContentLoaded')();
 	await settle();
 	// Runs every timer that falls due within the next `budget` simulated milliseconds, earliest

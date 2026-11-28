@@ -26,5 +26,11 @@ export default [
 		ignores: ['node_modules/*'],
 		rules: {},
 	},
+	{
+		// panel.html loads these as classic scripts sharing one global scope. Each names what it
+		// takes from the others in a global comment and what it gives them in an exported comment.
+		files: ['panel*.js'],
+		languageOptions: { sourceType: 'script' },
+	},
 	pluginJs.configs.recommended,
 ];

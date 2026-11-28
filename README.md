@@ -137,9 +137,14 @@ release zips to `releases/`.
 
 ### Key File Structure
 
-- `background.js`: Background script (a service worker in Chrome) that relays events from content scripts to the panel and holds them until the panel opens
-- `capture-core.js`: Capture helpers (event list, target info, detail sanitizing) loaded by both content scripts
+- `background.js`: Background script (a module service worker in Chrome) that relays events from content scripts to the panel and holds them until the panel opens
+- `background-tabs.js`: The background's per-tab state: panel ports, heartbeats and the events held for a tab until its panel opens, imported by `background.js`
+- `background-log.js`: The background's timestamped console logging
+- `capture-core.js`: Capture helpers (event list, target info) loaded by both content scripts
+- `capture-serialize.js`: Detail sanitizing, loaded right after `capture-core.js` in both content scripts
 - `content.js`: Content script for capturing htmx events and communication with background script
+- `content-relay.js`: Receives the page-world relay for `content.js`, loaded before it
+- `content-connection.js`: The content script's ordered outbox and connection checks, loaded before `content.js`
 - `page-capture.js`: Chrome-only content script in the page's own world that relays each htmx event's detail, which cannot cross into `content.js`'s isolated world
 - `devtools.html`: DevTools page that loads `devtools.js`
 - `devtools.js`: Registers the "htmx" DevTools panel
@@ -147,6 +152,9 @@ release zips to `releases/`.
 - `manifest-firefox.json`: Firefox extension manifest (Manifest V2), used for the Firefox build
 - `panel.html`: Panel HTML for displaying captured events and debugger controls
 - `panel-a11y.js`: The panel's keyboard disclosures, screen-reader announcer and two-step Clear, loaded before `panel.js`
+- `panel-render.js`: The DOM for each event group, entry and section, loaded before `panel.js`
+- `panel-request.js`: Each entry's request summary, request duration and element snapshot, loaded before `panel.js`
+- `panel-connection.js`: The panel's port to the background script, its heartbeat watch and reconnects, loaded before `panel.js`
 - `panel.js`: Panel functionality for handling event display and debugger features
 
 `bun run build` installs the locked dependencies, lints, runs the regression suite in

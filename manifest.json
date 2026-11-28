@@ -21,13 +21,13 @@
 	"content_scripts": [
 		{
 			"matches": ["<all_urls>"],
-			"js": ["capture-core.js", "page-capture.js"],
+			"js": ["capture-core.js", "capture-serialize.js", "page-capture.js"],
 			"run_at": "document_start",
 			"world": "MAIN"
 		},
 		{
 			"matches": ["<all_urls>"],
-			"js": ["capture-core.js", "content.js"],
+			"js": ["capture-core.js", "capture-serialize.js", "content-relay.js", "content-connection.js", "content.js"],
 			"run_at": "document_idle"
 		}
 	],

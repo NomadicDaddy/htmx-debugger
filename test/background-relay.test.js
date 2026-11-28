@@ -1,15 +1,12 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
+import { createContext } from 'node:vm';
+import { runBackground } from './runtime-scripts.js';
 
 // background.js's relay limits: the 1000-message queue keeps the newest, each tab holds at most
 // 250 events for a panel that isn't open yet, tabs never share them, and a panel's registration
 // replays its tab's held events in order and then forgets them. Each limit is checked after a
 // control proving that, in the same harness, an event does reach a panel.
-const source = readFileSync(new URL('../background.js', import.meta.url), 'utf8');
-
-function load() {
+async function load() {
 	const listeners = {};
 	const capture = (name) => ({ addListener: (listener) => (listeners[name] = listener) });
 	const timers = [];
@@ -48,7 +45,7 @@ function load() {
 		clearInterval() {},
 		addEventListener() {},
 	});
-	runInContext(source, context);
+	const probe = await runBackground(context);
 	// A panel port for one tab, recording what reaches it.
 	const openPanel = (tabId) => {
 		const received = [];
@@ -71,44 +68,44 @@ function load() {
 			timers.splice(0).forEach((timer) => timer.callback());
 		}
 	};
-	return { context, openPanel, send, drainOut, timers };
+	return { probe, openPanel, send, drainOut, timers };
 }
 
 const numbers = (events) => events.map((event) => event.data.n);
 
-test('a registered panel receives its tab events directly', () => {
-	const { openPanel, send } = load();
+test('a registered panel receives its tab events directly', async () => {
+	const { openPanel, send } = await load();
 	const events = openPanel(1);
 	send(1, 'a');
 	expect(numbers(events())).toEqual(['a']);
 });
 
-test('the message queue holds at most 1000, dropping the oldest', () => {
-	const { context, openPanel, send, drainOut } = load();
+test('the message queue holds at most 1000, dropping the oldest', async () => {
+	const { probe, openPanel, send, drainOut } = await load();
 	const events = openPanel(1);
 	// Hold processing, as while a batch is still running, so the queue itself has to bound them.
-	runInContext('isProcessingQueue = true', context);
+	probe('isProcessingQueue = true');
 	for (let n = 0; n < 1001; n++) send(1, n);
-	expect(runInContext('messageQueue.length', context)).toBe(1000);
-	expect(runInContext('messageQueue[0].message.data.n', context)).toBe(1);
-	runInContext('isProcessingQueue = false; drainQueue()', context);
+	expect(probe('messageQueue.length')).toBe(1000);
+	expect(probe('messageQueue[0].message.data.n')).toBe(1);
+	probe('isProcessingQueue = false; drainQueue()');
 	drainOut();
 	expect(numbers(events()).slice(0, 3)).toEqual([1, 2, 3]);
 });
 
-test('a tab holds at most 250 events for a closed panel, replays them in order, then forgets them', () => {
-	const { context, openPanel, send, drainOut } = load();
+test('a tab holds at most 250 events for a closed panel, replays them in order, then forgets them', async () => {
+	const { probe, openPanel, send, drainOut } = await load();
 	for (let n = 0; n < 260; n++) send(7, n);
 	for (let n = 0; n < 3; n++) send(8, `other-${n}`);
 	// The relay budget processes 100 per interval, so the rest drain across the next ones.
 	drainOut();
-	expect(runInContext('pendingEvents[7].events.length', context)).toBe(250);
-	expect(runInContext('pendingEvents[8].events.length', context)).toBe(3);
+	expect(probe('pendingEvents[7].events.length')).toBe(250);
+	expect(probe('pendingEvents[8].events.length')).toBe(3);
 	const events = openPanel(7);
 	const expected = Array.from({ length: 250 }, (_, i) => i + 10);
 	expect(numbers(events())).toEqual(expected);
-	expect(runInContext('7 in pendingEvents', context)).toBe(false);
-	expect(runInContext('pendingEvents[8].events.length', context)).toBe(3);
+	expect(probe('7 in pendingEvents')).toBe(false);
+	expect(probe('pendingEvents[8].events.length')).toBe(3);
 	send(7, 'live');
 	expect(numbers(events()).at(-1)).toBe('live');
 	expect(numbers(events()).length).toBe(251);

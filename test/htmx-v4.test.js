@@ -1,12 +1,8 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers';
-import { URL } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
+import { createContext } from 'node:vm';
+import { CONTENT_SCRIPTS, PAGE_WORLD_SCRIPTS, runScripts } from './runtime-scripts.js';
 
-const coreSource = readFileSync(new URL('../capture-core.js', import.meta.url), 'utf8');
-const source = readFileSync(new URL('../content.js', import.meta.url), 'utf8');
-const pageSource = readFileSync(new URL('../page-capture.js', import.meta.url), 'utf8');
 const RELAY_EVENT = 'htmx-debugger:page-detail';
 
 async function mountContentScript() {
@@ -46,7 +42,7 @@ async function mountContentScript() {
 			},
 		},
 	};
-	// The manifests load capture-core.js before content.js in the same world.
+	// The manifest's isolated-world scripts, capture-core.js first and content.js last.
 	const context = createContext({
 		chrome,
 		console,
@@ -64,8 +60,7 @@ async function mountContentScript() {
 		clearTimeout() {},
 	});
 	const microtasks = { count: 0 };
-	runInContext(coreSource, context);
-	runInContext(source, context);
+	runScripts(context, CONTENT_SCRIPTS);
 	documentListeners.get('DOMContentLoaded')();
 	await new Promise((resolve) => setImmediate(resolve));
 	const relay = (type, payload, timeStamp = 10) => documentListeners.get(RELAY_EVENT)({ detail: { type, timeStamp, payload } });
@@ -111,6 +106,7 @@ test('serializes htmx 4 Fetch response metadata without reading its body', async
 test('uses the relayed page-world payload when the event detail is null', async () => {
 	const { listeners, messages, relay, context, target } = await mountContentScript();
 	expect(context.__htmxDebuggerCore).toBeUndefined();
+	expect(context.__htmxDebuggerContent).toBeUndefined();
 	relay('htmx:beforeRequest', {
 		detail: { requestConfig: { verb: 'post', path: '/save' }, pathInfo: { requestPath: '/save' } },
 	});
@@ -219,8 +215,7 @@ test('page-capture relays plain values for a detail that cannot cross worlds', (
 			},
 		},
 	});
-	runInContext(coreSource, context);
-	runInContext(pageSource, context);
+	runScripts(context, PAGE_WORLD_SCRIPTS);
 	expect(context.__htmxDebuggerCore).toBeUndefined();
 	expect(windowListeners.get('htmx:xhr:loadend')?.capture).toBe(true);
 	windowListeners.get('htmx:xhr:loadend').listener({
