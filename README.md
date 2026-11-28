@@ -120,7 +120,20 @@ dependencies.
 
 Run `bun run lint` and `bun run test` from the repository root. The regression suite covers
 event capture and relay, request metadata, element snapshots, request timing and panel controls.
-Use browser DevTools to verify the extension in a running browser.
+
+The tests run the extension's source in Node `vm` contexts with mocked `chrome`, DOM and port
+objects. A green run does not show that the panel works in a real Chrome or Firefox DevTools
+window, so check that by hand before a release:
+
+1. Load the extension unpacked in Chrome (or the Firefox zip as a temporary add-on).
+2. Open a page that uses htmx 2, open DevTools and select the htmx panel.
+3. Trigger a request and confirm its events, request details, element snapshot and timing appear.
+4. Repeat with an htmx 4 page, whose events use the colon-separated names.
+5. Clear the panel and reload the page, and confirm the waiting messages and new events appear.
+
+`bun run build` is not the way to run the tests. It installs dependencies, runs lint and the
+tests, regenerates `output.css`, rewrites files with Prettier, replaces `dist/` and writes the
+release zips to `releases/`.
 
 ### Key File Structure
 
