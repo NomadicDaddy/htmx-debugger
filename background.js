@@ -155,7 +155,7 @@ function handleMessage(request, sender, sendResponse) {
 
 	if (sender.tab) {
 		const tabId = sender.tab.id;
-		if (request.type === 'HTMX_EVENT' || request.type.startsWith('htmx:')) {
+		if (request.type === 'HTMX_EVENT') {
 			if (tabId in connections) {
 				logWithTimestamp(`Forwarding htmx event to panel for tab ${tabId}:`, request);
 				forwardEventToPanel(tabId, request);

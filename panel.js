@@ -130,7 +130,7 @@ function handlePanelMessage(message) {
 	markConnectionLive();
 	if (message.type === 'HEARTBEAT') {
 		// Nothing more: markConnectionLive is all a heartbeat does.
-	} else if (message.type === 'HTMX_DEBUG_INFO' || message.type === 'HTMX_EVENT' || message.type === 'HTMX_EVENT_FOR_PANEL') {
+	} else if (message.type === 'HTMX_EVENT_FOR_PANEL') {
 		console.log('Received htmx event:', message.data);
 		if (message.data) {
 			handleHtmxEvent(message.data);
