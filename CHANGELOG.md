@@ -46,6 +46,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Documented the contributor prerequisites and how to run the extension's regression suite.
+- The panel's search placeholder and its three waiting messages end in a true ellipsis (…) rather
+  than three full stops.
+- Each captured event now travels as one message type per hop: `HTMX_EVENT` from the page to the
+  background script and `HTMX_EVENT_FOR_PANEL` from there to the panel. The older alias types are
+  no longer accepted. What the panel shows is unchanged.
+- The extension's scripts are split so none is longer than 300 lines. The panel, content and
+  background scripts each load a few small companion files in a fixed order, listed in both
+  manifests and in `panel.html`. Capture, relay, connection recovery and the panel behave as
+  before.
+- The README's Testing section says what the automated tests cover, adds a short manual check in
+  Chrome and Firefox with htmx 2 and htmx 4, and warns that `bun run build` formats and rebuilds the
+  working tree.
+- Development tooling: the unused `globals` package is removed, and the unused JSON highlighting
+  styles are dropped from the stylesheet. Nothing in the extension itself changes.
 - Development tooling: prettier 3.10.1 and eslint 10.15.0, now pinned to exact versions. Nothing in
   the extension itself changes.
 - Development tooling: the git hooks and leak-guard scripts now live under `scripts/smokestack/`,
