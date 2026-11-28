@@ -106,6 +106,22 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 
 ## Development
 
+### Contributor prerequisites
+
+- Bun 1.4.2, as declared in `package.json`.
+- Node.js 26.x for the development toolchain, per `engines.node`.
+- PowerShell 7 for `bun run build`.
+- Git for the repository's installation hook and leak guard.
+
+From the repository root, use `bun install --frozen-lockfile` to install the locked
+dependencies.
+
+### Testing
+
+Run `bun run lint` and `bun run test` from the repository root. The regression suite covers
+event capture and relay, request metadata, element snapshots, request timing and panel controls.
+Use browser DevTools to verify the extension in a running browser.
+
 ### Key File Structure
 
 - `background.js`: Background script (a service worker in Chrome) that relays events from content scripts to the panel and holds them until the panel opens
@@ -120,7 +136,10 @@ The debugger automatically captures htmx events as they occur on the page. Each 
 - `panel-a11y.js`: The panel's keyboard disclosures, screen-reader announcer and two-step Clear, loaded before `panel.js`
 - `panel.js`: Panel functionality for handling event display and debugger features
 
-There are many other build/development-related files in addition to those listed above. If you're contributing or modifying for your own purposes you should recognize these. `bun run test` runs the regression tests in `test/`. `bun run build` (PowerShell 7) lints, runs those tests, builds the CSS, formats, and writes the Chrome and Firefox zips to `releases/`; a failing test stops it before anything is written.
+`bun run build` installs the locked dependencies, lints, runs the regression suite in
+`test/`, compiles CSS and formats the worktree before packaging. It writes the Chrome and
+Firefox zips to `releases/`. A failing test stops the build before it replaces the packaged
+files.
 
 ## Privacy Policy
 

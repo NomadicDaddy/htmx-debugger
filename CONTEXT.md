@@ -27,11 +27,11 @@ body. Captured events hold no DOM nodes, because extension messages must survive
 cloning.
 
 **Page-world relay**
-: htmx's own event detail never reaches the content script's isolated world: it holds DOM nodes,
-the XHR or Fetch objects and functions, which cannot be cloned across, so it arrives as `null`
-(only plain details from page code cross). In Chrome, `page-capture.js` runs in the page's world
+: The Chrome path for event details that arrive as `null` in the isolated world. htmx details
+can hold DOM nodes, XHR or Fetch objects and functions that cannot cross intact.
+`page-capture.js` runs in the page's world
 (`"world": "MAIN"`), builds the same sanitized payload with `capture-core.js`, and relays it on
-the private `htmx-debugger:page-detail` event inside the htmx event's own dispatch; `content.js`
+the `htmx-debugger:page-detail` event inside the htmx event's own dispatch. `content.js`
 uses it when its own `detail` is `null`. In Firefox, whose MV2 manifest has no page world,
 `content.js` reads the page's detail through `event.wrappedJSObject`.
 
@@ -42,21 +42,32 @@ read through `Element.prototype` so a form control named `id` or `attributes` ca
 A non-element target (document, window) gives empty fields.
 
 **Pending events**
-: Captured events the background script holds for a tab whose panel has not connected yet, at
-most 250 per tab, oldest dropped first. They are replayed into the panel when it connects.
+: Captured events the background script holds while the tab has no connected panel, up to 250 per
+tab with the oldest dropped first. The buffer is replayed when the panel connects and discarded
+when the tab closes or a newer document announces itself.
 
 **Panel**
-: The "htmx" DevTools panel (`panel.html`, `panel.js`). It keeps captured events in memory only;
-closing DevTools or navigating the inspected page discards them.
+: The "htmx" DevTools panel (`panel.html`, `panel.js`). It keeps displayed captures in memory.
+Closing DevTools discards that panel's captures. A document change clears the previous document's
+entries after the panel checks the inspected document's identity.
 
 **Group**
 : A collapsible block in the panel. Events are grouped by the target's `id`, else its lower-case
 tag name, else the event name without the `htmx:` prefix, else `other`.
 
 **Entry**
-: One line inside a group. Repeats of the same event type on the same target info are folded into
-one entry, and the entry header lists every timestamp it has seen.
+: One line inside a group. Repeats fold when the event type, target info, request verb and path,
+duration, and displayed snapshot match. The header lists every occurrence's timestamp. The
+expanded details describe the first occurrence.
 _Avoid_: "event" when the folded entry is meant; one entry can stand for many events.
+
+**Request duration**
+: The elapsed time between matching before-request and after-request events on the same element
+and with the same verb and path. The after-request entry shows it in whole milliseconds.
+
+**Element snapshot**
+: The captured markup included in an entry. When the panel pairs a swap's start with its end by
+target ID, the completed entry can show the swap target's before and after markup.
 
 **Filter**
 : The All, Requests and Responses buttons. Requests and Responses match each entry's exact event
@@ -65,15 +76,16 @@ case sensitivity. An entry is visible only when both the selected filter and sea
 groups with no visible entries are hidden.
 
 **Connection status**
-: The Connected or Disconnected label in the panel header. It turns Connected on each heartbeat the
-background script sends every 5 seconds. The panel replaces a port that stays silent for 16 seconds.
+: The Connected or Disconnected label in the panel header. Any background port message establishes
+liveness. The background sends a heartbeat at registration and every 5 seconds thereafter. After
+16 seconds of silence the panel schedules a replacement port.
 It also checks every 30 seconds and turns Disconnected, then re-registers with the background script,
 when more than 60 seconds have passed without a heartbeat. Failed connections get five quick retries
 before the panel retries about every 90 seconds and after page navigation.
 
 **Circuit breaker**
-: The content script's pause. After 50 errors, or after 5 failed reconnection attempts, it stops
-capturing for 60 seconds and then tries again.
+: The content script's 60-second pause after 50 errors. On expiry it resets its error count and
+tries to verify the connection again.
 
 **Event limit**
 : The content script captures at most 1,000 events per window. Once the limit is reached, events

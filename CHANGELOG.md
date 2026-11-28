@@ -45,6 +45,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Documented the contributor prerequisites and how to run the extension's regression suite.
 - Development tooling: prettier 3.10.1 and eslint 10.15.0, now pinned to exact versions. Nothing in
   the extension itself changes.
 - Development tooling: the git hooks and leak-guard scripts now live under `scripts/smokestack/`,
