@@ -28,12 +28,11 @@ cloning.
 
 **Page-world relay**
 : The Chrome path for event details that arrive as `null` in the isolated world. htmx details
-can hold DOM nodes, XHR or Fetch objects and functions that cannot cross intact.
-`page-capture.js` runs in the page's world
-(`"world": "MAIN"`), builds the same sanitized payload with `capture-core.js`, and relays it on
-the `htmx-debugger:page-detail` event inside the htmx event's own dispatch. `content.js`
-uses it when its own `detail` is `null`. In Firefox, whose MV2 manifest has no page world,
-`content.js` reads the page's detail through `event.wrappedJSObject`.
+can hold DOM nodes, XHR or Fetch objects and functions that cannot cross intact. `page-capture.js`
+runs in the page's world (`"world": "MAIN"`), builds the same sanitized payload with
+`capture-core.js`, and relays it on the `htmx-debugger:page-detail` event inside the htmx event's
+own dispatch. `content.js` uses it when its own `detail` is `null`. In Firefox, whose MV2 manifest
+has no page world, `content.js` reads the page's detail through `event.wrappedJSObject`.
 
 **Target info**
 : The serialized description of an event's target element: `id`, `tagName`, `className`, every
