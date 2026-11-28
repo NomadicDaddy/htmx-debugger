@@ -422,21 +422,6 @@
 		max-height: calc(100vh - 250px);
 		overflow-y: auto;
 	}
-	.json-key {
-		color: var(--color-blue-600);
-	}
-	.json-string {
-		color: var(--color-green-600);
-	}
-	.json-number {
-		color: var(--color-pink-600);
-	}
-	.json-boolean {
-		color: var(--color-blue-600);
-	}
-	.json-null {
-		color: var(--color-gray-500);
-	}
 	@media (max-width: 640px) {
 		#controls {
 			flex-direction: column;
@@ -478,6 +463,9 @@
 	}
 	.fixed {
 		position: fixed;
+	}
+	.relative {
+		position: relative;
 	}
 	.static {
 		position: static;

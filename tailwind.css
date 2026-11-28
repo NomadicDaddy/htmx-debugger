@@ -112,26 +112,6 @@
 		@apply max-h-[calc(100vh-250px)] overflow-y-auto;
 	}
 
-	.json-key {
-		@apply text-blue-600;
-	}
-
-	.json-string {
-		@apply text-green-600;
-	}
-
-	.json-number {
-		@apply text-pink-600;
-	}
-
-	.json-boolean {
-		@apply text-blue-600;
-	}
-
-	.json-null {
-		@apply text-gray-500;
-	}
-
 	@media (max-width: 640px) {
 		#controls {
 			@apply flex-col items-stretch;
