@@ -344,7 +344,7 @@ document.getElementById('search-input').addEventListener('input', () => filterDe
 a11y.confirmingClear(document.getElementById('clear-button'), {
 	hasCaptures: () => Object.keys(eventGroups).length > 0,
 	clear: () => {
-		document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events...</p>';
+		document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events…</p>';
 		eventGroups = newEventGroups();
 		beforeSwapMarkup = new Map();
 		requestStarts = new Map();
@@ -418,7 +418,7 @@ function verifyConnection() {
 document.addEventListener('DOMContentLoaded', function () {
 	const debugInfo = document.getElementById('debug-info');
 	if (debugInfo) {
-		debugInfo.innerHTML = '<p class="text-gray-500 text-center py-4">htmx-debugger initialized. Waiting for events...</p>';
+		debugInfo.innerHTML = '<p class="text-gray-500 text-center py-4">htmx-debugger initialized. Waiting for events…</p>';
 	} else {
 		console.error('Debug info element not found on DOMContentLoaded');
 	}
@@ -532,7 +532,7 @@ chrome.devtools.network.onNavigated.addListener(function () {
 		forgetStale(requestStarts, check);
 		forgetStale(beforeSwapMarkup, check);
 		updateDebugInfo();
-		addDebugMessage('Page reloaded. Waiting for new htmx events...', 'text-yellow-800');
+		addDebugMessage('Page reloaded. Waiting for new htmx events…', 'text-yellow-800');
 		initializePanel();
 	});
 });
