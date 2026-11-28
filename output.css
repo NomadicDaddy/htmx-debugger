@@ -54,13 +54,11 @@
 		--color-red-800: oklch(44.4% 0.177 26.899);
 		--color-yellow-800: oklch(47.6% 0.114 61.907);
 		--color-green-400: oklch(79.2% 0.209 151.711);
-		--color-green-600: oklch(62.7% 0.194 149.214);
 		--color-green-700: oklch(52.7% 0.154 150.069);
 		--color-blue-500: oklch(62.3% 0.214 259.815);
 		--color-blue-600: oklch(54.6% 0.245 262.881);
 		--color-blue-700: oklch(48.8% 0.243 264.376);
 		--color-blue-800: oklch(42.4% 0.199 265.638);
-		--color-pink-600: oklch(59.2% 0.249 0.584);
 		--color-gray-50: oklch(98.5% 0.002 247.839);
 		--color-gray-100: oklch(96.7% 0.003 264.542);
 		--color-gray-200: oklch(92.8% 0.006 264.531);
@@ -469,6 +467,34 @@
 	}
 	.static {
 		position: static;
+	}
+	.container {
+		width: 100%;
+	}
+	@media (min-width: 40rem) {
+		.container {
+			max-width: 40rem;
+		}
+	}
+	@media (min-width: 48rem) {
+		.container {
+			max-width: 48rem;
+		}
+	}
+	@media (min-width: 64rem) {
+		.container {
+			max-width: 64rem;
+		}
+	}
+	@media (min-width: 80rem) {
+		.container {
+			max-width: 80rem;
+		}
+	}
+	@media (min-width: 96rem) {
+		.container {
+			max-width: 96rem;
+		}
 	}
 	.mx-auto {
 		margin-inline: auto;
