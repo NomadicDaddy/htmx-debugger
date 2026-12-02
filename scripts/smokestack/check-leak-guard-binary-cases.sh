@@ -1,5 +1,6 @@
 # Self-test for leak-guard.sh, cases 22 to 41: files git calls binary, read by leak-guard-decode.sh,
-# and added lines that look like diff headers. Sourced by check-leak-guard.sh in a lane of its own,
+# and added lines that look like diff headers; and cases 63 to 66: warnings placed in commits with
+# many private lines, UTF-16 among them. Sourced by check-leak-guard.sh in a lane of its own,
 # never run alone: it uses the setup's scratch repositories, fixtures (synthetic, aws_key,
 # pem_header, b64_run, win_path), helpers (run_guard, fail) and failure count, and
 # check-leak-guard.sh prints the summary and sets the exit code.
@@ -209,3 +210,63 @@ git -C "$guard_repo" add staged.txt
 code=0
 (cd "$guard_repo" && LEAK_GUARD_PATTERNS="$synthetic" bash "$guard") 2>"$tmp/stderr" || code=$?
 [ "$code" = 1 ] || fail 'a body replacing a last line with no newline under a committed PEM header was not refused'
+
+# 63-66. Warnings in a commit with many private lines land at their file and line, in order
+# (leak-guard-private-warnings-scale-linearly, which made placement linear in files plus matches).
+# Each case runs in a fresh repository and checks the whole list of warnings, then its count line.
+place_in() { make_repo "$1" && place="$tmp/$1"; }
+place_commit() { git -C "$place" -c user.email=t@test -c user.name=t commit -q -m "$1"; }
+# Runs the guard in $place with both synthetic patterns. True when it passed with exactly the
+# warnings $1 lists, "file:line" one per line in order, and the count line agreeing.
+placed() {
+	local code=0 got count
+	(cd "$place" && LEAK_GUARD_PATTERNS="$tmp/patterns-pair" bash "$guard") 2>"$tmp/stderr" || code=$?
+	got="$(sed -n 's/^leak-guard warning: \(.*\): internal reference: make it generic, or confirm the use is appropriate$/\1/p' "$tmp/stderr")"
+	count="$(printf '%s' "$1" | grep -c .)" || :
+	[ "$code" = 0 ] && [ "$got" = "$1" ] && grep -q "^leak-guard warning: $count internal reference(s)$" "$tmp/stderr"
+}
+# 63. Twelve files, edited after a commit: odd ones gain a private line in each of two hunks, even
+# ones one line in their middle, and every warning is placed.
+place_in placement-63
+# Twenty plain lines, except lines $2 and $3 (0 for none), which name a private app.
+twenty() { for ((i = 1; i <= 20; i++)); do if [ "$i" = "$2" ] || [ "$i" = "$3" ]; then echo "zzz-sibling-app $i"; else echo "plain $i"; fi; done >"$1"; }
+for k in 01 02 03 04 05 06 07 08 09 10 11 12; do twenty "$place/f$k.txt" 0 0; done
+git -C "$place" add f*.txt && place_commit 'twelve files'
+: >"$tmp/expected-63"
+for k in 01 02 03 04 05 06 07 08 09 10 11 12; do
+	if [ $((10#$k % 2)) = 1 ]; then
+		twenty "$place/f$k.txt" 2 17 && printf '%s\n' "f$k.txt:2" "f$k.txt:17" >>"$tmp/expected-63"
+	else
+		twenty "$place/f$k.txt" 10 0 && printf '%s\n' "f$k.txt:10" >>"$tmp/expected-63"
+	fi
+done
+git -C "$place" add f*.txt
+placed "$(cat "$tmp/expected-63")" || fail 'warnings across twelve edited files were not each placed, in order (case 63)'
+# 64. One new file with five private lines, between files with none.
+place_in placement-64
+printf '%s\n' plain >"$place/b0.txt"
+printf '%s\n' 'zzz-sibling-app' plain 'zzz-sibling-app' plain 'zzz-synthetic-app' plain 'zzz-sibling-app' 'zzz-sibling-app' >"$place/b1.txt"
+printf '%s\n' plain plain >"$place/b2.txt"
+git -C "$place" add b0.txt b1.txt b2.txt
+placed "$(printf '%s\n' b1.txt:1 b1.txt:3 b1.txt:5 b1.txt:7 b1.txt:8)" ||
+	fail 'five private lines in one file were not each placed (case 64)'
+# 65. A rename that adds three private lines is warned at those three, not at the one it carries,
+# and a file listed after it keeps its own place.
+place_in placement-65
+# Twelve long lines, so git still calls it a rename once three lines are added.
+{ echo 'keep zzz-sibling-app'; for ((i = 2; i <= 12; i++)); do echo "plain line $i, long enough to stay a rename"; done; } >"$place/old.txt"
+git -C "$place" add old.txt && place_commit 'old'
+git -C "$place" mv old.txt renamed.txt
+printf '%s\n' 'zzz-sibling-app at 13' 'zzz-synthetic-app at 14' 'zzz-sibling-app at 15' >>"$place/renamed.txt"
+printf '%s\n' 'zzz-sibling-app' >"$place/zz.txt"
+git -C "$place" add renamed.txt zz.txt
+placed "$(printf '%s\n' renamed.txt:13 renamed.txt:14 renamed.txt:15 zz.txt:1)" ||
+	fail 'a rename adding three private lines was not placed at them alone (case 65)'
+# 66. A UTF-16 file with two private lines, between UTF-8 files with their own, each at its line.
+place_in placement-66
+printf '%s\n' 'zzz-sibling-app' >"$place/a.txt"
+utf16_bytes le-bom "$(printf '%s\n' plain 'zzz-sibling-app' plain 'zzz-synthetic-app')" >"$place/m.utf16"
+printf '%s\n' 'zzz-sibling-app' 'zzz-synthetic-app' >"$place/z.txt"
+git -C "$place" add a.txt m.utf16 z.txt
+placed "$(printf '%s\n' a.txt:1 m.utf16:2 m.utf16:4 z.txt:1 z.txt:2)" ||
+	fail 'a UTF-16 file between UTF-8 files did not keep every warning in place (case 66)'

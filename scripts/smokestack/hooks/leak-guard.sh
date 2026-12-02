@@ -56,6 +56,79 @@ scanned=(.)
 # bash 3.2, which macOS ships, stops on an empty array expanded bare under set -u; the self-test
 # refuses an expansion with neither (leak-guard-bash-3-2-empty-pattern-array).
 
+# Tier 1c reads every staged name, third-party folders included: there is no exemption list for key
+# files by name (design review #17104). nonempty: scanned starts as (.).
+named=("${scanned[@]}")
+
+# Third-party copies (Phillip, 2026-11-30): a file copied byte for byte from an upstream could only
+# be fixed upstream, and scanning 41,225 such lines cost an hour on one commit. The list
+# scripts/smokestack/leak-guard-third-party has `<folder> <manifest>` lines; a manifest has
+# `<blob id><TAB><path under the folder>` lines. Both are read from HEAD, so a commit cannot exempt
+# what it stages itself (Morticia #77544). A staged regular file in the folder skips the content tiers
+# only when its exact staged blob is the one the manifest records for its path (Roger #77543); any
+# other file, and every file when the manifest is missing or not such a list, is scanned, aloud. The
+# list and every manifest are always scanned (Roger #77547); key names are checked everywhere
+# (#17104). A line whose paths aren't plain (. _ @ + - letters and digits joined by /, no . or ..
+# segment) or that names scripts/smokestack, .githooks or above refuses the commit, staged or in HEAD.
+third_party_list=scripts/smokestack/leak-guard-third-party
+plain_path() {
+	picks -E '^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$' <<<"$1" || return 1
+	if picks -E '(^|/)\.\.?(/|$)' <<<"$1"; then return 1; fi
+	case "$1" in scripts | scripts/smokestack | scripts/smokestack/* | .githooks | .githooks/*) return 1 ;; esac
+}
+# Prints the `<folder> <manifest>` pairs of the list at $1 (:path or HEAD:path), refusing a bad line.
+list_pairs() {
+	local entry folder manifest extra
+	while IFS= read -r entry || [ -n "$entry" ]; do
+		entry="${entry%$'\r'}"
+		case "$entry" in '' | '#'*) continue ;; esac
+		folder='' manifest='' extra=''
+		read -r folder manifest extra <<<"$entry"
+		if [ -z "$manifest" ] || [ -n "$extra" ] || ! plain_path "${folder%/}" || ! plain_path "$manifest"; then
+			echo "x leak-guard: $third_party_list has a line that is not \`<folder> <manifest>\` of plain paths, so nothing was checked." >&2
+			exit 1
+		fi
+		printf '%s %s\n' "${folder%/}" "$manifest"
+	done < <(git show "$1" 2>/dev/null || true)
+}
+list_pairs ":$third_party_list" >/dev/null
+pairs="$(list_pairs "HEAD:$third_party_list")" || exit 1
+policy=$'\n'
+while read -r _ manifest; do policy="$policy$manifest"$'\n'; done <<<"$pairs"
+while read -r folder manifest; do
+	[ -n "$folder" ] || continue
+	staged_raw="$(git diff --cached --raw --no-abbrev --no-renames --diff-filter=ACMRT -- ":(literal)$folder")" ||
+		{ echo "x leak-guard: git could not list the staged files in $folder." >&2; exit 1; }
+	[ -n "$staged_raw" ] || continue
+	listed="$(git show "HEAD:$manifest" 2>/dev/null || true)"
+	listed="${listed//$'\r'/}"
+	if [ -z "$listed" ] || picks -vEq -e '^$|^([0-9a-f]{40}|[0-9a-f]{64})'$'\t''[^'$'\t'']+$' <<<"$listed"; then
+		echo "leak-guard: $manifest is missing or not a blob list, so $folder was scanned." >&2
+		continue
+	fi
+	candidates=''
+	while IFS= read -r raw_line; do
+		meta="${raw_line%%$'\t'*}" path="${raw_line#*$'\t'}"
+		read -r _ new_mode _ new_blob _ <<<"$meta"
+		case "$new_mode" in 100644 | 100755) candidates="$candidates$new_blob"$'\t'"${path#"$folder"/}"$'\n' ;; esac
+	done <<<"$staged_raw"
+	matched="$(printf '%s' "$candidates" | pick -Fx -f <(printf '%s\n' "$listed"))" || exit 1
+	verified=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		case "$policy" in *$'\n'"$folder/${line#*$'\t'}"$'\n'*) continue ;; esac
+		scanned+=(":(exclude,literal)$folder/${line#*$'\t'}")
+		verified=$((verified + 1))
+	done <<<"$matched"
+	total="$(printf '%s\n' "$staged_raw" | grep -c .)" || true
+	if [ "$verified" -gt 0 ]; then
+		echo "leak-guard: $verified staged file(s) in $folder match $manifest and were not scanned for content; their names were checked for key files." >&2
+	fi
+	if [ "$total" -gt "$verified" ]; then
+		echo "leak-guard: $((total - verified)) staged file(s) in $folder do not match $manifest, so they were scanned." >&2
+	fi
+done <<<"$pairs"
+
 # Tier 1c: key files by name. A binary or encrypted key (DER .key, PKCS#12/#8, PuTTY, a keystore, a
 # wrapped PEM) has no header for the content scan. A bare .gpg or .pgp is refused, since nothing in
 # it names what it wraps; .asc (mostly signatures) and .der (as often a public certificate) are not.
@@ -68,8 +141,8 @@ key_named_files() {
 	# A pipeline, not < <(…): under pipefail a failed listing fails this function, and its caller. The
 	# loop cannot tell an unlistable index from an empty one, so the listing itself refuses.
 	{
-		# nonempty: scanned starts as (.).
-		git diff --cached --name-only -z --diff-filter=ACMRT -- "${scanned[@]}" ||
+		# nonempty: named is a copy of scanned, which starts as (.).
+		git diff --cached --name-only -z --diff-filter=ACMRT -- "${named[@]}" ||
 			{ echo "x leak-guard: git could not list the staged files, so key file names were not checked." >&2; exit 1; }
 	} | while IFS= read -r -d '' file; do
 		if picks -Ei -e "$key_name_pattern" <<<"${file##*/}"; then printf '%s\0' "$file" || exit 1; fi

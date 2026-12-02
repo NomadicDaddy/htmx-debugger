@@ -133,21 +133,22 @@ numbered_additions() {
 }
 
 # "<section> <line>" for each row whose text matches a private pattern, once however many patterns
-# it matches. The text column alone is matched, so a number never is. Each step is its own: in one
-# pipeline a failure before grep left grep no input, and pipefail reported grep's 1, read as no match.
+# it matches, in row order. The text column alone is matched, so a number never is. Each step is its
+# own: in one pipeline a failure before grep left grep no input, and pipefail reported grep's 1, read
+# as no match. The rows are picked in one awk pass, linear in rows plus matches: a bash loop that
+# tested each row against every match took hours on a 505-file commit (Carl #78806, #79009).
 private_hits() {
-	local rows="$1" text matched row wanted=' ' index=0 status=0 tab=$'\t' rest
+	local rows="$1" text matched status=0
 	[ -n "$rows" ] || return 0
 	text="$(cut -f3- <<<"$rows")" || exit 1
 	# nonempty: private_hits runs only from warn_private, which runs only when local_hits matched.
 	matched="$(grep -nEi "${pattern_args[@]}" <<<"$text" 2>/dev/null)" || status=$?
 	[ "$status" -le 1 ] || { echo "x leak-guard: a private pattern could not be applied, so the staged content was not checked." >&2; exit 1; }
 	[ -n "$matched" ] || return 0
-	while IFS= read -r row; do wanted="$wanted${row%%:*} "; done <<<"$matched"
-	while IFS= read -r row; do
-		index=$((index + 1))
-		case "$wanted" in *" $index "*) rest="${row#*"$tab"}" && printf '%s %s\n' "${row%%"$tab"*}" "${rest%%"$tab"*}" || exit 1 ;; esac
-	done <<<"$rows"
+	# awk reads grep's matched lines, each opening with its row number and a colon, then one blank
+	# line, then the rows. No matched line is blank, so the first blank line is that separator.
+	awk -F'\t' 'part == 0 { if ($0 == "") { part = 1; next } sub(/:.*/, ""); want[$0]; next }
+		(++row in want) { print $1, $2 }' <<<"$matched"$'\n\n'"$rows" || exit 1
 }
 
 # One warning per matching line, with its file (control characters shown as ?) and new-file line,
@@ -160,6 +161,8 @@ private_hits() {
 # A pipeline, not < <(…): under pipefail a failed listing, or an exit inside the loop, fails the
 # group. The guard calls this on the right of &&, where errexit is off, so every step checks its
 # own status, and a section or warning count that disagrees with what was matched refuses.
+# Linear in files plus matches: the hits come in patch order, so in ascending section order, and one
+# cursor walks them as git lists the files. No file reads the whole list, and no name starts a process.
 warn_private() {
 	local rows hits sections
 	# shellcheck disable=SC2154 # patch is set by leak-guard.sh before it sources this file
@@ -168,31 +171,54 @@ warn_private() {
 	sections="$(printf '%s\n' "$patch" | awk '/^diff --git /{ s++ } END { print s + 0 }')" || exit 1
 	# shellcheck disable=SC2154 # scanned is set by leak-guard.sh, nonempty: it starts as (.)
 	git diff --cached --name-status -z -- "${scanned[@]}" | {
-		local status name first last section=0 dir own safe numbers sec line total=0 expected=0 hit
+		local status name first last section=0 dir own safe sec line total=0 expected=0 hit at=0 count=0 control
+		local had_lc_all=0 caller_lc_all=''
+		local -a hit_sec hit_line
+		# Every control character, listed one by one rather than as a range a locale could reorder, so a
+		# name is made safe in this shell: each control byte shows as ?, as LC_ALL=C tr did.
+		control="[$(printf '\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177')]" || exit 1
+		[ -z "${LC_ALL+set}" ] || had_lc_all=1 caller_lc_all="$LC_ALL"
+		# The name made safe byte by byte, as LC_ALL=C tr did: the substitution alone runs under C, so
+		# an invalid UTF-8 byte beside a control byte is read the same in every locale, and the
+		# caller's LC_ALL, set or not, is put back before anything else runs (Roger #79096).
+		safe_name() {
+			LC_ALL=C
+			safe="${name//$control/?}"
+			if [ "$had_lc_all" = 1 ]; then LC_ALL="$caller_lc_all"; else unset LC_ALL; fi
+		}
+		# One warning for the current file at line $1, its safe name worked out at its first warning.
+		warn_at() {
+			[ -n "$safe" ] || safe_name
+			printf 'leak-guard warning: %s:%s: internal reference: make it generic, or confirm the use is appropriate\n' "$safe" "$1" >&2 || exit 1
+			total=$((total + 1))
+		}
 		while IFS= read -r hit; do [ -n "$hit" ] && expected=$((expected + 1)); done <<<"$local_hits"
+		# Read once into two arrays. A hit the cursor passes with no file to claim it is never warned
+		# on, so the count check below refuses rather than dropping it.
+		while read -r sec line; do
+			[ -n "$sec" ] || continue
+			hit_sec[count]=$sec hit_line[count]=$line count=$((count + 1))
+		done <<<"$hits"
 		while IFS= read -r -d '' status; do
 			case "$status" in
 			R* | C*) { IFS= read -r -d '' name && IFS= read -r -d '' name; } || exit 1 ;;
 			*) IFS= read -r -d '' name || exit 1 ;;
 			esac
-			first=$((section + 1)) section=$((section + 1)) numbers='' dir='' own="$hits"
+			first=$((section + 1)) section=$((section + 1)) dir='' safe=''
 			[ "$status" = T ] && section=$((section + 1))
 			last=$section
+			while [ "$at" -lt "$count" ] && [ "${hit_sec[at]}" -lt "$first" ]; do at=$((at + 1)); done
 			# A decoded UTF-16 file adds no line to the patch; its own decoded diff, all section 0, is read.
 			[ -n "${decoded:-}" ] && dir="$(decoded_dir_of "$name")"
 			if [ -n "$dir" ]; then
 				own="$(numbered_additions <"$dir/u0")" || exit 1
 				own="$(private_hits "$own")" || exit 1
-				first=0 last=0
+				while read -r sec line; do [ "$sec" != 0 ] || warn_at "$line"; done <<<"$own"
+				continue
 			fi
-			while read -r sec line; do
-				[ -n "$sec" ] && [ "$sec" -ge "$first" ] && [ "$sec" -le "$last" ] && numbers="$numbers $line"
-			done <<<"$own"
-			[ -n "$numbers" ] || continue
-			safe="$(printf '%s' "$name" | LC_ALL=C tr '\000-\037\177' '?')" || exit 1
-			for line in $numbers; do
-				printf 'leak-guard warning: %s:%s: internal reference: make it generic, or confirm the use is appropriate\n' "$safe" "$line" >&2 || exit 1
-				total=$((total + 1))
+			while [ "$at" -lt "$count" ] && [ "${hit_sec[at]}" -le "$last" ]; do
+				warn_at "${hit_line[at]}"
+				at=$((at + 1))
 			done
 		done
 		printf 'leak-guard warning: %d internal reference(s)\n' "$total" >&2 || exit 1

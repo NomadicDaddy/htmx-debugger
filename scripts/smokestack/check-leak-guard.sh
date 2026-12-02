@@ -22,11 +22,12 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=check-leak-guard-setup.sh disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/check-leak-guard-setup.sh"
 
-# Cases 11 to 21 (check-leak-guard-cases.sh) and 22 to 41 (check-leak-guard-binary-cases.sh, binary
-# files) run as two lanes beside cases 1 to 10, each in its own scratch folder and repositories
-# (lane_begin), so the self-test takes about as long as its slowest lane rather than all three in
-# turn. A lane's output is held in $lanes and printed after case 10, in case order, and its failure
-# count is added to this one; a lane that wrote no count or exited non-zero is a failure too.
+# Cases 11 to 21 (check-leak-guard-cases.sh) and 22 to 41 and 63 to 66
+# (check-leak-guard-binary-cases.sh: binary files and warning placement) run as two lanes beside
+# cases 1 to 10, each in its own scratch folder and repositories (lane_begin), so the self-test
+# takes about as long as its slowest lane rather than all three in turn. A lane's output is held
+# in $lanes and printed after case 10, in case order, and its failure count is added to this one;
+# a lane that wrote no count or exited non-zero is a failure too.
 lanes="$(mktemp -d)"
 cases_lane() {
 	lane_out="$lanes/cases" && lane_begin
@@ -179,6 +180,90 @@ passed_quietly "$(run_guard "$synthetic" 'mentions zzz-synthetic-app somewhere')
 passed_warning "$(run_guard "$tmp/patterns-pair" 'mentions zzz-sibling-app somewhere')" staged.txt:1 || fail 'sibling pattern was dropped along with the self pattern'
 passed_quietly "$(run_guard "$tmp/patterns-pair" 'mentions zzz-synthetic-app somewhere')" || fail 'self pattern survived alongside a sibling pattern'
 guard_repo="$tmp/repo"
+
+# 53-60. A staged file in a folder the committed scripts/smokestack/leak-guard-third-party lists is
+# left out of the content tiers only when its exact staged blob is the one the folder's committed
+# manifest records for it (Roger #77543, Morticia #77544), and aloud.
+third_list=scripts/smokestack/leak-guard-third-party
+commit_paths() { git -C "$guard_repo" add -- "$@" && git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q -m 'list' -- "$@"; }
+put() { mkdir -p "$guard_repo/${1%/*}" && printf '%s\n' "$2" >"$guard_repo/$1"; }
+blob_line() { printf '%s\t%s\n' "$(git -C "$guard_repo" hash-object "vendor/up/$1")" "$1"; }
+clear_vendor() { git -C "$guard_repo" rm -rq --cached --ignore-unmatch vendor/up vendor/upper && rm -rf "$guard_repo/vendor/up" "$guard_repo/vendor/upper"; }
+put "$third_list" 'vendor/up vendor/up.blobs'
+put vendor/up/a.txt "key=$aws_key"
+put vendor/up/deep/b.txt "path=$win_path mentions zzz-sibling-app"
+put vendor/up/id.pem 'harmless'
+{ blob_line a.txt && blob_line deep/b.txt && blob_line id.pem; } >"$guard_repo/vendor/up.blobs"
+commit_paths "$third_list" vendor/up.blobs
+# 53. A secret, a home path and a private name whose blobs the manifest records pass, counted aloud.
+git -C "$guard_repo" add vendor/up/a.txt vendor/up/deep/b.txt
+passed_quietly "$(run_guard "$tmp/patterns-pair" 'plain harmless content')" || fail 'a recorded third-party copy was still scanned (case 53)'
+grep -q '^leak-guard: 2 staged file(s) in vendor/up match vendor/up.blobs and were not scanned' "$tmp/stderr" ||
+	fail 'skipped third-party files were not counted aloud'
+# 54. A copy edited after the manifest recorded it is scanned, and so is a file the manifest lacks.
+put vendor/up/a.txt "key=${aws_key}B" && git -C "$guard_repo" add vendor/up/a.txt
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'an edited third-party copy was skipped (case 54)'
+grep -q '1 staged file(s) in vendor/up do not match vendor/up.blobs, so they were scanned' "$tmp/stderr" || fail 'an unmatched copy was not named aloud'
+put vendor/up/a.txt "key=$aws_key" && put vendor/up/new.txt "key=$aws_key" && git -C "$guard_repo" add vendor/up
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a file the manifest does not record was skipped'
+# 55. Everything outside the folder is scanned, a sibling sharing its prefix included; and a key
+# file by name is refused even when its blob is recorded: tier 1c has no exemption (#17104).
+clear_vendor
+put vendor/upper/c.txt "key=$aws_key" && git -C "$guard_repo" add vendor/upper
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'vendor/up skipped vendor/upper, which only shares its prefix (case 55)'
+clear_vendor
+put vendor/up/id.pem 'harmless' && git -C "$guard_repo" add vendor/up/id.pem
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a recorded key-named file was let through'
+grep -q 'key file by name' "$tmp/stderr" || fail 'a recorded key-named file was not refused by name'
+clear_vendor
+# 56. The manifest is read from HEAD: one staged with the copy it records exempts nothing.
+put vendor/up/a.txt "key=${aws_key}C"
+blob_line a.txt >"$guard_repo/vendor/up.blobs"
+git -C "$guard_repo" add vendor/up/a.txt vendor/up.blobs
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a manifest staged with its copy skipped it (case 56)'
+git -C "$guard_repo" reset -q -- vendor/up.blobs && git -C "$guard_repo" checkout -q -- vendor/up.blobs
+clear_vendor
+# 60. So is the list: a folder and manifest added in the same commit as the copy exempt nothing.
+put vendor/new/s.txt "key=$aws_key"
+printf '%s\t%s\n' "$(git -C "$guard_repo" hash-object vendor/new/s.txt)" s.txt >"$guard_repo/vendor/new.blobs"
+printf '%s\n' 'vendor/up vendor/up.blobs' 'vendor/new vendor/new.blobs' >"$guard_repo/$third_list"
+git -C "$guard_repo" add "$third_list" vendor/new.blobs vendor/new/s.txt
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a list line staged with its copy skipped it (case 60)'
+git -C "$guard_repo" reset -q -- "$third_list" vendor/new.blobs vendor/new
+git -C "$guard_repo" checkout -q -- "$third_list"
+rm -rf "$guard_repo/vendor/new" "$guard_repo/vendor/new.blobs"
+# 57. A manifest that is not a blob list counts as missing: the folder is scanned, aloud.
+printf '%s\n' 'not a blob list' >"$guard_repo/vendor/up.blobs" && commit_paths vendor/up.blobs
+put vendor/up/a.txt "key=$aws_key" && git -C "$guard_repo" add vendor/up/a.txt
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a folder with an invalid manifest was skipped (case 57)'
+grep -q 'vendor/up.blobs is missing or not a blob list, so vendor/up was scanned' "$tmp/stderr" || fail 'an invalid manifest was not named'
+clear_vendor
+# 61. A manifest is always scanned, even inside another listed folder whose manifest records it.
+put vendor/up/two.blobs "key=$aws_key" && blob_line two.blobs >"$guard_repo/vendor/up.blobs"
+printf '%s\n' 'vendor/up vendor/up.blobs' 'vendor/two vendor/up/two.blobs' >"$guard_repo/$third_list"
+commit_paths "$third_list" vendor/up.blobs && git -C "$guard_repo" add vendor/up/two.blobs
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a manifest inside a listed folder was skipped (case 61)'
+clear_vendor
+# 62. A bad line is refused in the commit that stages it, not only once it reaches HEAD.
+printf '%s\n' 'vendor/* m' >>"$guard_repo/$third_list" && git -C "$guard_repo" add "$third_list"
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a staged bad third-party line was accepted (case 62)'
+grep -q 'of plain paths, so nothing was checked' "$tmp/stderr" || fail 'a staged bad line was refused without its reason'
+git -C "$guard_repo" reset -q -- "$third_list" && git -C "$guard_repo" checkout -q -- "$third_list"
+# 58. A line that isn't `<folder> <manifest>` of plain paths, or that reaches the guard's own files,
+# refuses the commit.
+for bad_line in 'vendor/up' '../outside m' 'vendor/../scripts m' 'vendor/* m' '/abs m' 'scripts m' \
+	'vendor/up scripts/smokestack/x' '.githooks m' 'a b c'; do
+	put "$third_list" "$bad_line" && commit_paths "$third_list"
+	[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail "third-party line '$bad_line' was accepted (case 58)"
+	grep -q 'of plain paths, so nothing was checked' "$tmp/stderr" || fail "third-party line '$bad_line' was refused without its reason"
+done
+# 59. With no list at all, nothing is skipped and nothing is announced.
+git -C "$guard_repo" rm -q "$third_list" vendor/up.blobs
+git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q -m 'no third-party list'
+put vendor/up/a.txt "key=$aws_key" && git -C "$guard_repo" add vendor/up/a.txt
+[ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a removed third-party list still skipped a folder (case 59)'
+if grep -q 'were not scanned' "$tmp/stderr"; then fail 'a skip was announced with no list'; fi
+clear_vendor
 
 # The lanes started above, in case order: their output, then their failures and exit status
 # (lane_collect). shellcheck -x follows the case files from any directory through SCRIPTDIR, and a
