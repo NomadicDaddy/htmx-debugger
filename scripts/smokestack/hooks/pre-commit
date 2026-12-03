@@ -40,6 +40,10 @@ if [ -z "${GITHOOK_BASH_RESOLVED:-}" ]; then
 fi
 # Cleared so a git command run from inside this hook resolves bash for its own hooks afresh.
 unset GITHOOK_BASH_RESOLVED
+# A Git client can set these for the hooks it runs, and each changes how git reads every pathspec
+# here and in the guards: under GIT_LITERAL_PATHSPECS the ':(icase).aidd' check below matches
+# nothing, so staged .aidd went through, and check-ignore refuses outright (Steward #80385).
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 # From here on this runs under the bash the block above re-executed into. Plain shellcheck reads the
 # #!/bin/sh line and lints the whole file as POSIX sh, so each bash-only line below says so.

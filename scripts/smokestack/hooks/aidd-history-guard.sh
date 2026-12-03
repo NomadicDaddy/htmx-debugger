@@ -22,6 +22,10 @@
 # smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
 # smokestack; every repository that takes it holds a byte-identical copy.
 set -euo pipefail
+# A Git client can set these for the hooks it runs. Under GIT_LITERAL_PATHSPECS the ':(icase).aidd'
+# listing below matches nothing and check-ignore refuses outright. The delivered pre-push clears
+# them, but a foreign dispatcher may call this guard directly (Steward #80385, Roger #80605).
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 ZERO=0000000000000000000000000000000000000000
 remote_name="${1:-origin}"

@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
 # Re-leak guard for the public repository (two tiers).
 #
-# Tier 1 (tracked, below): generic high-signal secret formats and
-# home-directory path shapes. Nothing machine- or fleet-specific.
-# Tier 2 (untracked): private literals loaded from LEAK_GUARD_PATTERNS, else
-# the Windows user-level value of the same name, else
-# $HOME/.config/leak-guard/patterns (extended regexes, one per line; blank
-# lines and # comments ignored). Seeded by leak-guard-setup.sh beside it
-# (runs via the `prepare` script). Tier 2 WARNS: each matching added line is
-# reported as `leak-guard warning: <file>:<line>: internal reference: ...` with
-# a count line, and the commit is not refused for it, because a private name
-# is a judgement call (make it generic, or confirm the use), not a secret
-# (leak-guard-private-tier-warns, Phillip via Steward #63083). A broken setup
-# still fails closed: a configured file that is missing, empty, unreadable or
-# holds a pattern grep cannot compile stops the commit unless
-# LEAK_GUARD_ALLOW_NO_PRIVATE=1 is set for it; with nothing configured the
-# guard says so and runs tier 1 only.
+# Tier 1 (tracked, below): generic high-signal secret formats and home-directory path shapes.
+# Nothing machine- or fleet-specific. Tier 2 (untracked): private literals loaded from
+# LEAK_GUARD_PATTERNS, else the Windows user-level value of the same name, else
+# $HOME/.config/leak-guard/patterns (extended regexes, one per line; blank lines and # comments
+# ignored). Seeded by leak-guard-setup.sh beside it (runs via the `prepare` script). Tier 2 WARNS:
+# each matching added line is reported as `leak-guard warning: <file>:<line>: internal reference:
+# ...` with a count line, and the commit is not refused for it, because a private name is a
+# judgement call (make it generic, or confirm the use), not a secret (leak-guard-private-tier-warns,
+# Phillip via Steward #63083). A broken setup still fails closed: a configured file that is missing,
+# empty, unreadable or holds a pattern grep cannot compile stops the commit unless
+# LEAK_GUARD_ALLOW_NO_PRIVATE=1 is set for it; with nothing configured the guard says so and runs
+# tier 1 only.
 #
 # Scans staged ADDITIONS only. A confirmed false positive is the user's call.
 # Additions to this file itself are excluded, because it has to spell out the patterns it looks
@@ -28,6 +25,9 @@
 # scripts/smokestack/check-leak-guard.sh in a repository that takes it (scripts/check-leak-guard.sh
 # here), which tests it.
 set -euo pipefail
+# A Git client can set these for the hooks it runs, and a repository's own dispatcher (such as
+# simple-git-hooks) may call this guard without the delivered pre-commit (#80385, Roger #80605).
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 # grep where exit 1 (nothing selected) is an answer and 2 or more (it could not run) refuses: a
 # failed filter used to leave a tier nothing to scan, and pass. In a $(…) the refusal ends only that
