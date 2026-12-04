@@ -15,6 +15,12 @@
 # than narrowed behind a dummy command.
 # shellcheck shell=bash disable=SC2154
 
+# Sourced only. Run alone, guard_repo and tmp are empty, so every git -C "$guard_repo" below acts on
+# the checkout it was started from (be764a6 in bosic, Morticia #80319, Pepper #80324). It stops here,
+# before any git call, unless check-leak-guard.sh has set both.
+: "${guard_repo:?is unset: check-leak-guard-cases.sh is sourced by check-leak-guard.sh only}" \
+	"${tmp:?is unset: check-leak-guard-cases.sh is sourced by check-leak-guard.sh only}"
+
 # 13. A refusal names the file and counts the lines, and never repeats what it refused. The guard
 # has just stopped that text from being committed; printing it would copy the secret into the
 # terminal and into any log that captures the hook's output.

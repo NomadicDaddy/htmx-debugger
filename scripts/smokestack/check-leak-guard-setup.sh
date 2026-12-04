@@ -47,6 +47,22 @@ self_test_reported=''
 lane_depth=0 lane_pids='' lanes=''
 # The file name alone, cut at either separator: a full path can hold the user's home directory.
 trap '[ "$BASH_SUBSHELL" -ne "$lane_depth" ] || self_test_failed_at="${BASH_SOURCE[0]##*[/\\]}:$LINENO"' ERR
+# Removes folder $1 for the EXIT trap. A process that has just ended can still hold a file inside it
+# for a moment, and rm then refuses: Windows calls it busy. Under load that moment outlasted the one
+# try the trap made, and `|| true` hid the refusal (Hugo #81904). So a refusal that leaves the folder
+# in place is retried for about five seconds, and a folder still there after that is named. It
+# always returns 0, so the trap's later steps still run and its exit status is kept.
+self_test_remove() {
+	local tries=0
+	until rm -rf -- "$1" 2>/dev/null || [ ! -e "$1" ]; do
+		if [ "$tries" -ge 50 ]; then
+			echo "check-leak-guard: could not remove $1; it is still busy, so remove it by hand" >&2
+			return 0
+		fi
+		sleep 0.1
+		tries=$((tries + 1))
+	done
+}
 self_test_exit() {
 	local status=$?
 	if [ "$status" -ne 0 ] && [ -z "$self_test_reported" ]; then
@@ -65,9 +81,9 @@ self_test_exit() {
 	# shellcheck disable=SC2086 # one process id per word
 	if [ -n "$lane_pids" ]; then wait $lane_pids 2>/dev/null || true; fi
 	# set -e holds inside this trap, so a removal that fails would end it before the next one ran:
-	# each is tried whatever the last did (Morticia on 02cefb3).
-	if [ -n "$lanes" ]; then rm -rf "$lanes" || true; fi
-	if [ -n "${tmp:-}" ]; then rm -rf "$tmp" || true; fi
+	# each is tried whatever the last did (Morticia on 02cefb3), which self_test_remove ensures.
+	if [ -n "$lanes" ]; then self_test_remove "$lanes"; fi
+	if [ -n "${tmp:-}" ]; then self_test_remove "$tmp"; fi
 	exit "$status"
 }
 trap self_test_exit EXIT
@@ -109,21 +125,53 @@ b64_run="$(printf 'A%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 
 bs="$(printf '\134')"
 win_path="C:${bs}Users${bs}someone${bs}project"
 
-# Scratch repo names are load-bearing for cases 9 and 10: the guard drops tier-2 patterns that
-# match the repository's own directory name, so the two repos differ only in what they are called.
+# Scratch repo names are no longer what clears a name: the guard drops tier-2 patterns matching the
+# repository's own name only through a verified record (record_self), never a folder, and the
+# own-name cases (check-leak-guard-self-cases.sh) hold every layout to that. Arguments after the
+# name go to git init (a separate git directory).
 make_repo() {
 	mkdir -p "$tmp/$1/$(dirname "$guard")"
-	git -C "$tmp/$1" init -q
+	git -C "$tmp/$1" init -q "${@:2}"
+	# Before its first config or commit, so neither can land anywhere but here (Roger #81233).
+	own_scratch_repo "$tmp/$1"
 	# Before the first commit: a core.hooksPath in the global configuration would otherwise run its
 	# hooks on every scratch commit (Morticia #40460, the gap Roger found in repose's copy, #40251).
 	mkdir -p "$tmp/no-hooks"
 	git -C "$tmp/$1" config core.hooksPath "$tmp/no-hooks"
 	git -C "$tmp/$1" -c user.email=t@test -c user.name=t commit -q --allow-empty -m init
-	cp "$hook" "$tmp/$1/$guard"
-	# The guard sources its UTF-16 decoder from its own folder when a binary file is staged, and its
-	# private tier (leak-guard-private.sh) on every run.
-	cp "$(dirname "$hook")/leak-guard-decode.sh" "$tmp/$1/$(dirname "$guard")/"
-	cp "$(dirname "$hook")/leak-guard-private.sh" "$tmp/$1/$(dirname "$guard")/"
+	copy_guard "$tmp/$1"
+}
+
+# A linked worktree of scratch repository $1 at $tmp/$2, whose folder name is not the repository's
+# (cases 10a and 10b). It shares $1's hooks path, so checking it out runs no hook.
+link_worktree() {
+	mkdir -p "$tmp/$(dirname "$2")"
+	git -C "$tmp/$1" worktree add -q --detach "$tmp/$2" HEAD
+	own_scratch_repo "$tmp/$2"
+	copy_guard "$tmp/$2"
+}
+
+# Records scratch repository $1 as $2, as smokestack's delivery does (lib/shared-core/self-record.ts):
+# the name and the common directory git resolves in its local config, and the declaration ($3, the
+# name by default) committed, so a worktree linked afterwards carries it in its index too.
+record_self() {
+	local root="$tmp/$1" common
+	common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" &&
+		git -C "$root" config --local --replace-all smokestack.leakGuardSelf "$2" &&
+		git -C "$root" config --local --replace-all smokestack.leakGuardSelfCommonDir "$common" &&
+		mkdir -p "$root/scripts/smokestack" &&
+		printf '%s\n' "${3:-$2}" >"$root/scripts/smokestack/leak-guard-self" &&
+		git -C "$root" add scripts/smokestack/leak-guard-self &&
+		git -C "$root" -c user.email=t@test -c user.name=t commit -q -m self
+}
+
+# The guard sources its UTF-16 decoder from its own folder when a binary file is staged, and its
+# private tier (leak-guard-private.sh) on every run.
+copy_guard() {
+	mkdir -p "$1/$(dirname "$guard")"
+	cp "$hook" "$1/$guard"
+	cp "$(dirname "$hook")/leak-guard-decode.sh" "$(dirname "$hook")/leak-guard-private.sh" \
+		"$1/$(dirname "$guard")/"
 }
 
 # A scratch folder, its pattern files and both scratch repositories. Run once here, and once more
@@ -142,8 +190,28 @@ make_scratch() {
 	printf '%s\n' '\bzzz-synthetic-app\b' '\bzzz-sibling-app\b' >"$tmp/patterns-pair"
 	make_repo repo
 	make_repo zzz-synthetic-app
+	# Recorded as itself, as a delivered repository is, so it clears its own name (cases 9, 21).
+	record_self zzz-synthetic-app zzz-synthetic-app
 	# The repo the next run_guard call runs in. Cases 1-8 use the neutrally named one.
 	guard_repo="$tmp/repo"
+}
+
+# Every case writes through git -C "$guard_repo", so a scratch repository has to be one of its own,
+# inside the scratch folder: git's work-tree root for $1, resolved, must be $1 itself and lie under
+# the resolved scratch folder. Otherwise git found a repository above it, such as the checkout the
+# self-test was run from, and a case would commit there (be764a6, Morticia #80319). Each path is
+# resolved by cd and pwd -P, so git's C:/ form and the shell's /c/ form compare alike. Any query
+# that fails refuses too.
+own_scratch_repo() {
+	local top root here scratch
+	if [ -n "$tmp" ] && top="$(git -C "$1" rev-parse --show-toplevel)" &&
+		root="$(cd "$top" && pwd -P)" && here="$(cd "$1" && pwd -P)" &&
+		scratch="$(cd "$tmp" && pwd -P)" &&
+		[ "$root" = "$here" ] && [ "${root#"$scratch"/}" != "$root" ]; then
+		return 0
+	fi
+	echo "check-leak-guard: $1 is not a scratch repository of its own; refusing" >&2
+	exit 2
 }
 make_scratch
 

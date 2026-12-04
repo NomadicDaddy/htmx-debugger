@@ -30,7 +30,74 @@ configured=0
 [ -n "$patterns_file" ] && configured=1
 patterns_file="${patterns_file:-$HOME/.config/leak-guard/patterns}"
 [ -e "$patterns_file" ] && configured=1
-self_name="$(git rev-parse --show-toplevel)" || exit 1; self_name="${self_name##*/}"
+# The repository's own name comes from a record smokestack's delivery wrote after verifying the
+# checkout, never from a folder: nothing git keeps tells <checkout>/.git from git data stored as
+# <name>/.git, so no folder can prove a name (Roger #81277, #81281, #81888; register row E25). The
+# delivery checks that the target is the top level of its main checkout and that its common
+# directory lies inside it, then records the name and that common directory in the repository's
+# local config (lib/shared-core/self-record.ts). A name is cleared only when three things agree:
+# that record, read with --local (the config every linked worktree shares, so a task-named worktree
+# in applications.worktrees clears what its main checkout clears, Carl #79009); the common directory
+# git resolves for this commit, which must be the recorded one (-ef: the same directory, whatever
+# case a Windows path was typed in), so a moved or copied .git or a clone carrying the config fails;
+# and the commit's tracked scripts/smokestack/leak-guard-self, read from the INDEX. Each is read
+# exactly as git holds it and its form checked before anything is used (Roger #82249): one value per
+# key on one line with no CR, and a declaration of the name and one line ending, nothing else.
+# Anything else clears no name and says why in one line. A repository with neither record nor
+# declaration has never been verified and stays quiet, as it did before a name was ever recorded.
+self_unproven() { echo "leak-guard: this repository's own name is not cleared: $1" >&2; }
+# One plain name, the shape the delivery writes (lib/shared-core/self-record.ts).
+plain_name() { case "$1" in '' | [!a-z0-9]* | *[!a-z0-9._-]*) return 1 ;; esac; }
+# A local config key's one value, untrimmed. Exit 1 when the key is absent, 2 when git fails, and 3
+# when it holds anything but one value ending in one newline: a second value, even an empty one, a
+# CR, or a newline inside it. The x keeps the newlines that command substitution would drop.
+one_value() {
+	local raw status=0
+	raw="$(git config --local --get-all "$1" && printf x)" || status=$?
+	[ "$status" = 0 ] || { [ "$status" = 1 ] && return 1; return 2; }
+	raw="${raw%x}"
+	case "$raw" in '' | *$'\r'* | *$'\n'*$'\n'* | *[!$'\n']) return 3 ;; esac
+	printf '%s' "${raw%$'\n'}"
+}
+# The verified own name on stdout, or nothing (and at most one line on stderr saying why).
+own_name() {
+	local name dir entry blob size raw live name_status=0 dir_status=0
+	name="$(one_value smokestack.leakGuardSelf)" || name_status=$?
+	dir="$(one_value smokestack.leakGuardSelfCommonDir)" || dir_status=$?
+	{ [ "$name_status" != 2 ] && [ "$dir_status" != 2 ]; } || { self_unproven 'git could not read its record'; return 0; }
+	# The declaration's index entry: no line when it is absent, and a git failure is its own answer.
+	entry="$(git ls-files --full-name -s -- ':(top)scripts/smokestack/leak-guard-self')" || { self_unproven 'git could not read its declaration'; return 0; }
+	if [ -z "$entry" ]; then
+		[ "$name_status$dir_status" = 11 ] || self_unproven 'the commit declares no name in scripts/smokestack/leak-guard-self'
+		return 0
+	fi
+	[ "$name_status$dir_status" != 11 ] || { self_unproven "no verified record in this repository's local git config (smokestack's delivery writes it)"; return 0; }
+	{ [ "$name_status" = 0 ] && plain_name "$name"; } || { self_unproven 'its record does not hold exactly one plain name'; return 0; }
+	case "$dir_status:$dir" in 0:/* | 0:[A-Za-z]:/*) ;; *) self_unproven 'its record does not hold one absolute common directory'; return 0 ;; esac
+	# Both paths are compared as directories, not strings (-ef): git prints C:/ and Git Bash /c/ for
+	# one folder, and cd -P keeps whatever case a path was typed in (Morticia #82192).
+	live="$(git rev-parse --path-format=absolute --git-common-dir)" || { self_unproven 'git could not resolve the common directory'; return 0; }
+	{ [ -d "$dir" ] && [ "$dir" -ef "$live" ]; } || { self_unproven 'the recorded common directory is not this one (a moved or copied .git, or a clone)'; return 0; }
+	# One regular file at stage 0 at exactly this path (the pathspec also matches a directory of that
+	# name, so the path after the tab is compared too), its blob read whole: the name and one LF or
+	# CRLF, nothing else (Roger #82285, Morticia #82287).
+	case "$entry" in
+	*$'\n'*) blob='' ;;
+	100644' '*' 0'$'\t''scripts/smokestack/leak-guard-self') blob="${entry#100644 }" && blob="${blob%% *}" ;;
+	*) blob='' ;;
+	esac
+	case "$blob" in '' | *[!0-9a-f]*) blob='' ;; esac
+	[ -n "$blob" ] || { self_unproven 'scripts/smokestack/leak-guard-self is not one staged file'; return 0; }
+	# Command substitution drops NUL bytes, so a NUL must be refused before the blob becomes a string:
+	# its byte count with every NUL removed must still be its size.
+	size="$(git cat-file -s "$blob")" || { self_unproven 'git could not read its declaration'; return 0; }
+	[ "$(git cat-file blob "$blob" | tr -d '\000' | wc -c)" -eq "$size" ] || { self_unproven 'scripts/smokestack/leak-guard-self does not name the recorded repository'; return 0; }
+	raw="$(git cat-file blob "$blob" && printf x)" || { self_unproven 'git could not read its declaration'; return 0; }
+	raw="${raw%x}"
+	{ [ "$raw" = "$name"$'\n' ] || [ "$raw" = "$name"$'\r\n' ]; } || { self_unproven 'scripts/smokestack/leak-guard-self does not name the recorded repository'; return 0; }
+	printf '%s' "$name"
+}
+self_name="$(own_name)" || self_name=''
 # A public site may advertise sibling products whose names are private everywhere else, and the
 # self-name rule cannot express that. The tracked scripts/smokestack/leak-guard-publishes lists the
 # names this repository is cleared to publish, one per line. It is read from the INDEX, so what
@@ -89,13 +156,14 @@ else
 		while IFS= read -r pattern; do
 			if [ -n "$pattern" ]; then active="$active$pattern"$'\n' && pattern_args+=(-e "$pattern"); fi
 		done <<<"$read_patterns"
+		# No own name clears nothing, even for a pattern that matches an empty line.
 		# nonempty: read_patterns holds at least one active line here, so pattern_args has its -e pair.
-		grep -qEi "${pattern_args[@]}" <<<"$self_name" 2>/dev/null || cleared=$?
+		{ [ -n "$self_name" ] && grep -qEi "${pattern_args[@]}" <<<"$self_name"; } 2>/dev/null || cleared=$?
 		# nonempty: the same pattern_args as the line above.
 		if [ "$cleared" = 1 ] && [ -n "$publishes" ]; then cleared=0; grep -qxEi "${pattern_args[@]}" <<<"$publishes" 2>/dev/null || cleared=$?; fi
 		[ "$cleared" = 1 ] || { active='' pattern_args=(); while IFS= read -r pattern; do
 			[ -z "$pattern" ] && continue
-			cleared=0; grep -qEi -e "$pattern" <<<"$self_name" 2>/dev/null || cleared=$?
+			cleared=0; { [ -n "$self_name" ] && grep -qEi -e "$pattern" <<<"$self_name"; } 2>/dev/null || cleared=$?
 			[ "$cleared" = 0 ] && continue
 			cleared=0; [ -n "$publishes" ] && grep -qxEi -e "$pattern" <<<"$publishes" 2>/dev/null || cleared=$?
 			[ "$cleared" = 0 ] && echo "leak-guard: a private pattern is cleared for this repo by its leak-guard-publishes" >&2 && continue

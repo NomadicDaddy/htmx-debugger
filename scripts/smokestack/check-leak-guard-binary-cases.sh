@@ -15,6 +15,13 @@
 # SC2016 is off too: the function bodies cases 34-38 hand the guard are single-quoted on purpose.
 # shellcheck shell=bash disable=SC2154,SC2016
 
+# Sourced only. Run alone, guard_repo and tmp are empty, so every git -C "$guard_repo" below acts on
+# the checkout it was started from: case 31 committed 'mark txt -diff' into bosic's branch that way
+# (be764a6, Morticia #80319, Pepper #80324). It stops here, before any git call, unless
+# check-leak-guard.sh has set both.
+: "${guard_repo:?is unset: check-leak-guard-binary-cases.sh is sourced by check-leak-guard.sh only}" \
+	"${tmp:?is unset: check-leak-guard-binary-cases.sh is sourced by check-leak-guard.sh only}"
+
 # 22-27. UTF-16 text is decoded for the content tiers (leak-guard-decode.sh); git calls it binary and
 # shows no lines, so a secret saved as UTF-16 used to pass. Each case stages text.utf16 from $2,
 # encoded as $1: le-bom, be-bom or le (no mark), and runs the guard with the synthetic patterns.

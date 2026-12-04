@@ -179,7 +179,11 @@ passed_quietly "$(run_guard "$synthetic" 'mentions zzz-synthetic-app somewhere')
 # same repo, which is the whole reason tier 2 exists.
 passed_warning "$(run_guard "$tmp/patterns-pair" 'mentions zzz-sibling-app somewhere')" staged.txt:1 || fail 'sibling pattern was dropped along with the self pattern'
 passed_quietly "$(run_guard "$tmp/patterns-pair" 'mentions zzz-synthetic-app somewhere')" || fail 'self pattern survived alongside a sibling pattern'
-guard_repo="$tmp/repo"
+
+# 10a-10l. The own name comes only from a verified record, in a main checkout and a linked worktree
+# alike; no folder lends one, and each disagreement clears nothing and says why (register row E25).
+# shellcheck source-path=SCRIPTDIR source=check-leak-guard-self-cases.sh disable=SC1091
+. "$self_dir/check-leak-guard-self-cases.sh"
 
 # 53-60. A staged file in a folder the committed scripts/smokestack/leak-guard-third-party lists is
 # left out of the content tiers only when its exact staged blob is the one the folder's committed
