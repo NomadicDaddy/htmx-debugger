@@ -175,18 +175,21 @@ else
 			# is kept above so that it stops the commit here, rather than the private tier going
 			# silently off. The staged text without its diff markers, the text private_lines numbers
 			# too, so a line-anchored pattern selects the same lines in both passes (Roger #63408).
-			# Done in this shell: a + after each newline goes, then the newline put in front to find
-			# the first one.
-			nl=$'\n'
+			# One sed pass drops each line's leading +, in time linear in the text: one bash substitution
+			# over all of it held a 1.6 MB commit for over an hour in a hook's UTF-8 locale (Hugo #83689).
+			# Every line sed sees ends in a newline, as BSD sed needs; the x keeps the ones $(…) drops.
+			grep_status=0 off=''
 			# shellcheck disable=SC2154 # added is set by leak-guard.sh before it sources this file
-			added_text="$nl$added" && added_text="${added_text//"$nl+"/$nl}" && added_text="${added_text#"$nl"}"
-			grep_status=0
+			added_text="$(printf '%s\n' "$added" | sed 's/^+//' && printf x)" ||
+				off='the staged text could not be prepared for the private patterns'
+			added_text="${added_text%$'\n'x}"
 			# nonempty: active is non-empty here, and each of its lines added its -e pair alongside.
-			local_hits="$(grep -nEi "${pattern_args[@]}" <<<"$added_text")" || grep_status=$?
-			if [ "$grep_status" -gt 1 ]; then
+			[ -n "$off" ] || local_hits="$(grep -nEi "${pattern_args[@]}" <<<"$added_text")" || grep_status=$?
+			[ "$grep_status" -le 1 ] || off='a private pattern is not a valid expression, so none could be applied'
+			if [ -n "$off" ]; then
 				# shellcheck disable=SC2034 # local_hits is read by leak-guard.sh after this file returns
 				local_hits=''
-				tier2_off 'a private pattern is not a valid expression, so none could be applied'
+				tier2_off "$off"
 			fi
 		fi
 	fi
