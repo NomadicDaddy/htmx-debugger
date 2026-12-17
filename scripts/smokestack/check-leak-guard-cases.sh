@@ -270,6 +270,7 @@ printf '%s\n' 'x=()' 'grep "${x[@]}"' '# nonempty: set above' 'grep "${x[@]}"' '
 # The guard's hooks, and the four self-test scripts beside this one (Roger #65488, Morticia #65482).
 # shellcheck disable=SC2154 # hook and self_dir are set by check-leak-guard-setup.sh
 for scanned_file in "${hook%/*}/leak-guard.sh" "${hook%/*}/leak-guard-private.sh" "${hook%/*}/leak-guard-decode.sh" \
+	"${hook%/*}/leak-guard-scan.sh" \
 	"${hook%/*}/leak-guard-setup.sh" "$self_dir/check-leak-guard.sh" "$self_dir/check-leak-guard-setup.sh" \
 	"$self_dir/check-leak-guard-cases.sh" "$self_dir/check-leak-guard-binary-cases.sh"; do
 	[ -f "$scanned_file" ] || { fail "${scanned_file##*/} is missing, so it was not scanned for bare array expansions"; continue; }

@@ -68,7 +68,15 @@ if [ -n "$staged_aidd" ]; then
 fi
 
 echo "pre-commit: leak-guard"
-bash "$hooks_dir/leak-guard.sh"
+# A clean guard run ends by writing this marker (finish_clean in leak-guard-scan.sh). A guard killed
+# with an exit of 0 never writes it, so that 0 alone does not let the commit through.
+guard_marker="$(mktemp)" || { echo "x pre-commit: no temporary file for the leak guard's marker." >&2; exit 1; }
+trap 'rm -f "$guard_marker"' EXIT
+LEAK_GUARD_MARKER="$guard_marker" bash "$hooks_dir/leak-guard.sh"
+if [ "$(cat "$guard_marker")" != 'leak-guard: finished' ]; then
+	echo "x pre-commit: the leak guard did not finish, so the commit was stopped." >&2
+	exit 1
+fi
 
 # The repository's own pre-commit, kept in .githooks, runs after ours. git runs hooks from one
 # folder, and in a repository that takes this file that folder is scripts/smokestack/hooks, so

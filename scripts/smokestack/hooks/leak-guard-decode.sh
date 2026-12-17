@@ -52,8 +52,11 @@ reading_of() {
 	# for a count of 0, which is the answer, not a failure. A file and not grep -q, because an early
 	# exit makes od die of SIGPIPE.
 	od -An -v -tx1 "$1" >"$1.hex" || decode_refuse "od could not read a staged binary file"
-	nul="$(grep -c ' 00' "$1.hex")" || status=$?
-	[ "$status" -gt 1 ] && decode_refuse "grep could not read a staged binary file"
+	# A counted scan (leak-guard-scan.sh): a grep killed mid-count no longer reads as no NUL.
+	scan_tally_file "$1.hex" ' 00' || status=$?
+	[ "$status" = 0 ] || decode_refuse "grep could not read a staged binary file"
+	# shellcheck disable=SC2154 # scan_n is set by scan_tally_file in leak-guard-scan.sh
+	nul="$scan_n"
 	if [ "$nul" = 0 ]; then
 		echo text
 		return 0
@@ -107,13 +110,13 @@ added_diff() {
 	sed '1,2d' "$4.raw" >"$4" || decode_refuse 'sed failed on a staged binary file'
 }
 
-# grep, where exit 1 (no line selected) is an answer and 2 (it could not read) refuses. Called in
-# this shell, so the refusal stops the guard.
+# select_lines FILE GREP-ARGS...: the lines of FILE grep selects, as a counted scan (pick_in in
+# leak-guard-scan.sh). Called in this shell, so a refusal stops the guard.
 select_lines() {
-	local status=0
-	grep "$@" || status=$?
-	[ "$status" -gt 1 ] && decode_refuse 'grep could not read a staged binary file'
-	return 0
+	local file="$1" text
+	shift
+	text="$(<"$file")" || decode_refuse 'grep could not read a staged binary file'
+	pick_in "$text" "$@" || decode_refuse 'grep could not read a staged binary file'
 }
 
 # Reads every staged file git calls binary into a folder under $decoded (its path, its added lines,
@@ -152,7 +155,7 @@ decode_staged_binaries() {
 			read_blob "$dir/head" "$head_reading" >"$dir/old" || : >"$dir/old"
 		fi
 		added_diff 0 "$dir/old" "$dir/new" "$dir/u0"
-		select_lines -E '^\+' "$dir/u0" >"$dir/added"
+		select_lines "$dir/u0" -E '^\+' >"$dir/added"
 		added_diff 1 "$dir/old" "$dir/new" "$dir/pem"
 		decoded_added="$decoded_added"$'\n'"$(cat "$dir/added")"
 		decoded_pem="$decoded_pem"$'\n@@ binary file boundary @@\n'"$(cat "$dir/pem")"

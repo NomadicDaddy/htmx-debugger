@@ -29,21 +29,13 @@ set -euo pipefail
 # simple-git-hooks) may call this guard without the delivered pre-commit (#80385, Roger #80605).
 unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
-# grep where exit 1 (nothing selected) is an answer and 2 or more (it could not run) refuses: a
-# failed filter used to leave a tier nothing to scan, and pass. In a $(…) the refusal ends only that
-# subshell, so each content producer adds `|| exit 1`. picks tests a match the same way; it reads a
-# here-string so it runs in this shell, where a refusal cannot be mistaken for "no match".
-pick() {
-	local status=0
-	grep "$@" || status=$?
-	[ "$status" -le 1 ] || { echo "x leak-guard: grep failed ($status), so the staged content was not checked." >&2; exit 1; }
-}
-picks() {
-	local status=0
-	grep -q "$@" || status=$?
-	[ "$status" -le 1 ] || { echo "x leak-guard: grep failed ($status), so the staged content was not checked." >&2; exit 1; }
-	[ "$status" = 0 ]
-}
+# Every scan is counted (pick_in, picks, scan_count in leak-guard-scan.sh beside this file): a grep
+# killed mid-scan exits 0 or 1 like an answer, and only a count that agrees proves one. In a $(…) a
+# refusal ends only that subshell, so each caller adds `|| exit 1`.
+scan_module="$(dirname "$0")/leak-guard-scan.sh"
+[ -f "$scan_module" ] || { echo "x leak-guard: $scan_module is missing, so nothing was checked." >&2; exit 1; }
+# shellcheck source-path=SCRIPTDIR source=leak-guard-scan.sh disable=SC1091
+. "$scan_module"
 
 # What is scanned: everything staged but this file, whose path git gives (.githooks/ here,
 # scripts/smokestack/hooks/ elsewhere). A copy git does not index is in no staged diff.
@@ -72,8 +64,8 @@ named=("${scanned[@]}")
 # segment) or that names scripts/smokestack, .githooks or above refuses the commit, staged or in HEAD.
 third_party_list=scripts/smokestack/leak-guard-third-party
 plain_path() {
-	picks -E '^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$' <<<"$1" || return 1
-	if picks -E '(^|/)\.\.?(/|$)' <<<"$1"; then return 1; fi
+	picks "$1" -E '^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$' || return 1
+	if picks "$1" -E '(^|/)\.\.?(/|$)'; then return 1; fi
 	case "$1" in scripts | scripts/smokestack | scripts/smokestack/* | .githooks | .githooks/*) return 1 ;; esac
 }
 # Prints the `<folder> <manifest>` pairs of the list at $1 (:path or HEAD:path), refusing a bad line.
@@ -102,7 +94,7 @@ while read -r folder manifest; do
 	[ -n "$staged_raw" ] || continue
 	listed="$(git show "HEAD:$manifest" 2>/dev/null || true)"
 	listed="${listed//$'\r'/}"
-	if [ -z "$listed" ] || picks -vEq -e '^$|^([0-9a-f]{40}|[0-9a-f]{64})'$'\t''[^'$'\t'']+$' <<<"$listed"; then
+	if [ -z "$listed" ] || picks "$listed" -vE -e '^$|^([0-9a-f]{40}|[0-9a-f]{64})'$'\t''[^'$'\t'']+$'; then
 		echo "leak-guard: $manifest is missing or not a blob list, so $folder was scanned." >&2
 		continue
 	fi
@@ -112,7 +104,7 @@ while read -r folder manifest; do
 		read -r _ new_mode _ new_blob _ <<<"$meta"
 		case "$new_mode" in 100644 | 100755) candidates="$candidates$new_blob"$'\t'"${path#"$folder"/}"$'\n' ;; esac
 	done <<<"$staged_raw"
-	matched="$(printf '%s' "$candidates" | pick -Fx -f <(printf '%s\n' "$listed"))" || exit 1
+	matched="$(SCAN_PATTERNS="$listed" pick_in "${candidates%$'\n'}" -Fx)" || exit 1
 	verified=0
 	while IFS= read -r line; do
 		[ -n "$line" ] || continue
@@ -120,7 +112,7 @@ while read -r folder manifest; do
 		scanned+=(":(exclude,literal)$folder/${line#*$'\t'}")
 		verified=$((verified + 1))
 	done <<<"$matched"
-	total="$(printf '%s\n' "$staged_raw" | grep -c .)" || true
+	total="$(scan_count "$staged_raw" .)" || exit 1
 	if [ "$verified" -gt 0 ]; then
 		echo "leak-guard: $verified staged file(s) in $folder match $manifest and were not scanned for content; their names were checked for key files." >&2
 	fi
@@ -145,7 +137,7 @@ key_named_files() {
 		git diff --cached --name-only -z --diff-filter=ACMRT -- "${named[@]}" ||
 			{ echo "x leak-guard: git could not list the staged files, so key file names were not checked." >&2; exit 1; }
 	} | while IFS= read -r -d '' file; do
-		if picks -Ei -e "$key_name_pattern" <<<"${file##*/}"; then printf '%s\0' "$file" || exit 1; fi
+		if line_matches "${file##*/}" "$key_name_pattern"; then printf '%s\0' "$file" || exit 1; fi
 	done
 }
 key_hits="$(key_named_files | tr '\0' '\n')" || exit 1
@@ -162,7 +154,8 @@ staged_patch() {
 # reads `+++…`, and was dropped unscanned with them (Morticia, 7f2bc58). One patch, one context line.
 hunks() { awk '/^diff --git /{h=1} h&&/^@@/{h=0} !h' || exit 1; }
 patch="$(staged_patch 1)" || exit 1
-added="$(printf '%s\n' "$patch" | hunks | pick -E '^\+')" || exit 1
+patch_lines="$(printf '%s\n' "$patch" | hunks)" || exit 1
+added="$(pick_in "$patch_lines" -E '^\+')" || exit 1
 # A file git calls binary adds no lines here: leak-guard-decode.sh, beside this one, reads it instead.
 # nonempty: scanned starts as (.).
 numstat="$(git diff --cached --numstat -- "${scanned[@]}")" || exit 1
@@ -182,7 +175,7 @@ case $'\n'"$numstat" in *$'\n-\t-\t'*)
 	added="$added$decoded_added"
 	;;
 esac
-[ -z "$added$key_hits" ] && exit 0
+[ -n "$added$key_hits" ] || finish_clean
 
 # Tier 1a: secret formats (case-insensitive like the rest of the scan).
 secret_pattern='AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|\bsk-[A-Za-z0-9_-]{20,}'
@@ -201,18 +194,19 @@ pem_body_pattern='^\+[A-Za-z0-9+/]{20,}={0,2}[[:space:]]*$'
 path_pattern='[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+/|/home/[a-z0-9._-]+/'
 
 # -e keeps the leading '-----BEGIN …' of the PEM patterns from being parsed as a grep option.
-secret_hits="$(printf '%s\n' "$added" | pick -nEi -e "$secret_pattern")" || exit 1
-path_hits="$(printf '%s\n' "$added" | pick -nE -e "$path_pattern")" || exit 1
+secret_hits="$(pick_in "$added" -nEi -e "$secret_pattern")" || exit 1
+path_hits="$(pick_in "$added" -nE -e "$path_pattern")" || exit 1
 
 # The PEM walk reads a diff with one line of context, not $added: a body pasted under a committed
-# header (the likeliest leak) pairs an addition with a context line. pem_scan prints one per key.
+# header (the likeliest leak) pairs an addition with a context line. pem_scan TEXT prints one per key.
 pem_scan() {
 	local pem_diff pem_header_lines pem_line_no pem_pair pem_header_line pem_next_line
 	# Removed lines and "\ No newline" markers are not in the staged file, so the next line kept is
 	# the one after the header there (Roger, 887d656).
-	pem_diff="$(pick -vE '^(-|\\)')" || exit 1
+	pem_diff="$(pick_in "$1" -vE '^(-|\\)')" || exit 1
 	# Only header lines and the line after each can decide the rule, so only those few are walked.
-	pem_header_lines="$(printf '%s\n' "$pem_diff" | pick -nEi -e "^[+ ].*${pem_header_pattern}" | cut -d: -f1)" || exit 1
+	pem_header_lines="$(pick_in "$pem_diff" -nEi -e "^[+ ].*${pem_header_pattern}")" || exit 1
+	pem_header_lines="$(cut -d: -f1 <<<"$pem_header_lines")" || exit 1
 	for pem_line_no in $pem_header_lines; do
 		pem_pair="$(printf '%s\n' "$pem_diff" | sed -n "${pem_line_no},$((pem_line_no + 1))p")" || exit 1
 		pem_header_line="${pem_pair%%$'\n'*}"
@@ -221,14 +215,15 @@ pem_scan() {
 		# Inline material counts only on an ADDED header. A committed header that already carries
 		# key material is not what this commit is leaking, and reporting it would block every later
 		# commit to that file with no way to clear it short of the bypass.
-		if picks -Ei -e "^\+.*${pem_inline_pattern}" <<<"$pem_header_line" ||
-			picks -E -e "$pem_body_pattern" <<<"$pem_next_line"; then
+		if picks "$pem_header_line" -Ei -e "^\+.*${pem_inline_pattern}" ||
+			picks "$pem_next_line" -E -e "$pem_body_pattern"; then
 			printf 'key\n' || exit 1
 		fi
 	done
 }
 pem_patch="$patch$decoded_pem"
-pem_hits="$(printf '%s\n' "$pem_patch" | hunks | pem_scan)" || exit 1
+pem_lines="$(printf '%s\n' "$pem_patch" | hunks)" || exit 1
+pem_hits="$(pem_scan "$pem_lines")" || exit 1
 
 # Tier 2 lives in leak-guard-private.sh beside this file, sourced so it reads $added and sets
 # local_hits. Missing, the private tier could not run, so the commit stops.
@@ -249,19 +244,21 @@ fi
 # lines and has never inspected names, so a file named after a secret or a private name is not
 # refused for its name, and git prints that name in its own output regardless.
 count_class() {
-	local class="$1" file="$2" dir=''
+	local class="$1" file="$2" dir='' text
 	# A decoded UTF-16 file is counted from what was decoded, since git's diff of it holds no lines.
 	[ -n "${decoded:-}" ] && dir="$(decoded_dir_of "$file")"
 	if [ "$class" = pem ]; then
 		# The same walk that refused the commit, so a file is listed only if the rule fired in it.
-		if [ -n "$dir" ]; then pem_scan <"$dir/pem" | grep -c . || true; return 0; fi
-		git diff --cached --unified=1 --no-color --no-textconv -- "$file" | hunks | pem_scan | grep -c . || true
-		return 0
+		if [ -n "$dir" ]; then text="$(<"$dir/pem")"; else text="$(git diff --cached --unified=1 --no-color --no-textconv -- "$file" | hunks)"; fi || exit 1
+		text="$(pem_scan "$text")" || exit 1
+		scan_count "$text" .
+		return
 	fi
-	{ if [ -n "$dir" ]; then cat "$dir/added"; else git diff --cached --unified=0 --no-color --no-textconv -- "$file" | hunks | grep -E '^\+'; fi; } | case "$class" in
-	secret) grep -cEi -e "$secret_pattern" ;;
-	path) grep -cE -e "$path_pattern" ;;
-	esac || true
+	if [ -n "$dir" ]; then text="$(<"$dir/added")"; else text="$(git diff --cached --unified=0 --no-color --no-textconv -- "$file" | hunks)" && text="$(pick_in "$text" -E '^\+')"; fi || exit 1
+	case "$class" in
+	secret) scan_count "$text" -Ei -e "$secret_pattern" ;;
+	path) scan_count "$text" -E -e "$path_pattern" ;;
+	esac
 }
 report_class() {
 	local class="$1" label="$2" unit="$3" file count
@@ -296,4 +293,4 @@ if [ -n "$secret_hits$pem_hits$path_hits$key_hits" ]; then
 	echo "  call to make, not a reason to skip the hook." >&2
 	exit 1
 fi
-exit 0
+finish_clean

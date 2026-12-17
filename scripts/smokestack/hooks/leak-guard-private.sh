@@ -105,10 +105,8 @@ self_name="$(own_name)" || self_name=''
 # cleared only when it matches a listed name in full (-x), so one concatenated entry cannot clear
 # two patterns. It clears tier 2 only; secret formats and home paths are never exempt, and each use
 # is announced.
-publishes="$(
-	{ git show :scripts/smokestack/leak-guard-publishes 2>/dev/null || true; } |
-		tr -d '\r' | grep -vE '^[[:space:]]*(#|$)' || true
-)"
+publishes="$({ git show :scripts/smokestack/leak-guard-publishes 2>/dev/null || true; } | tr -d '\r')" || exit 1
+publishes="$(pick_in "$publishes" -vE '^[[:space:]]*(#|$)')" || exit 1
 local_hits=''
 # A configured tier the guard cannot read is a guard that is off, and it used to say so in one stderr
 # line above 'passed'. A configured file that is missing or unreadable (an account the file's ACL
@@ -132,10 +130,11 @@ if [ ! -f "$patterns_file" ]; then
 elif [ ! -r "$patterns_file" ]; then
 	tier2_off 'local pattern file is not readable'
 else
-	# grep exits 1 when every line is a comment and 2 when it cannot read the file. Only the second is
-	# a failure, and it is checked here because -r above is not reliable against Windows ACLs.
+	# The file is read first and its failure checked here, because -r above is not reliable against
+	# Windows ACLs; then its active lines are a counted scan of what was read.
 	grep_status=0
-	active="$(grep -vE '^[[:space:]]*(#|$)' "$patterns_file")" || grep_status=$?
+	active="$(<"$patterns_file")" || grep_status=2
+	[ "$grep_status" != 0 ] || active="$(pick_in "$active" -vE '^[[:space:]]*(#|$)')" || exit 1
 	# Each way the tier turns off ends here. tier2_off returns when the commit may go on without it
 	# (a scaffolded project, or LEAK_GUARD_ALLOW_NO_PRIVATE=1), and then no pattern work runs at all:
 	# it used to fall through to the greps below with no pattern, which bash 3.2 (macOS) stops on as
@@ -158,14 +157,14 @@ else
 		done <<<"$read_patterns"
 		# No own name clears nothing, even for a pattern that matches an empty line.
 		# nonempty: read_patterns holds at least one active line here, so pattern_args has its -e pair.
-		{ [ -n "$self_name" ] && grep -qEi "${pattern_args[@]}" <<<"$self_name"; } 2>/dev/null || cleared=$?
+		{ [ -n "$self_name" ] && scan_match "$self_name" -Ei "${pattern_args[@]}"; } || cleared=$?
 		# nonempty: the same pattern_args as the line above.
-		if [ "$cleared" = 1 ] && [ -n "$publishes" ]; then cleared=0; grep -qxEi "${pattern_args[@]}" <<<"$publishes" 2>/dev/null || cleared=$?; fi
+		if [ "$cleared" = 1 ] && [ -n "$publishes" ]; then cleared=0; scan_match "$publishes" -xEi "${pattern_args[@]}" || cleared=$?; fi
 		[ "$cleared" = 1 ] || { active='' pattern_args=(); while IFS= read -r pattern; do
 			[ -z "$pattern" ] && continue
-			cleared=0; { [ -n "$self_name" ] && grep -qEi -e "$pattern" <<<"$self_name"; } 2>/dev/null || cleared=$?
+			cleared=0; { [ -n "$self_name" ] && scan_match "$self_name" -Ei -e "$pattern"; } || cleared=$?
 			[ "$cleared" = 0 ] && continue
-			cleared=0; [ -n "$publishes" ] && grep -qxEi -e "$pattern" <<<"$publishes" 2>/dev/null || cleared=$?
+			cleared=0; [ -n "$publishes" ] && scan_match "$publishes" -xEi -e "$pattern" || cleared=$?
 			[ "$cleared" = 0 ] && echo "leak-guard: a private pattern is cleared for this repo by its leak-guard-publishes" >&2 && continue
 			active="$active$pattern"$'\n' && pattern_args+=(-e "$pattern")
 		done <<<"$read_patterns"; }
@@ -183,9 +182,10 @@ else
 			added_text="$(printf '%s\n' "$added" | sed 's/^+//' && printf x)" ||
 				off='the staged text could not be prepared for the private patterns'
 			added_text="${added_text%$'\n'x}"
+			# Counted: 2 is grep's own error (a bad pattern); any other is a scan that did not finish.
 			# nonempty: active is non-empty here, and each of its lines added its -e pair alongside.
-			[ -n "$off" ] || local_hits="$(grep -nEi "${pattern_args[@]}" <<<"$added_text")" || grep_status=$?
-			[ "$grep_status" -le 1 ] || off='a private pattern is not a valid expression, so none could be applied'
+			[ -n "$off" ] || local_hits="$(SCAN_SOFT=1 pick_in "$added_text" -nEi "${pattern_args[@]}")" || grep_status=$?
+			case "$grep_status" in 0) ;; 2) off='a private pattern is not a valid expression, so none could be applied' ;; *) exit 1 ;; esac
 			if [ -n "$off" ]; then
 				# shellcheck disable=SC2034 # local_hits is read by leak-guard.sh after this file returns
 				local_hits=''
@@ -213,8 +213,8 @@ private_hits() {
 	[ -n "$rows" ] || return 0
 	text="$(cut -f3- <<<"$rows")" || exit 1
 	# nonempty: private_hits runs only from warn_private, which runs only when local_hits matched.
-	matched="$(grep -nEi "${pattern_args[@]}" <<<"$text" 2>/dev/null)" || status=$?
-	[ "$status" -le 1 ] || { echo "x leak-guard: a private pattern could not be applied, so the staged content was not checked." >&2; exit 1; }
+	matched="$(SCAN_SOFT=1 pick_in "$text" -nEi "${pattern_args[@]}")" || status=$?
+	[ "$status" = 0 ] || { echo "x leak-guard: a private pattern could not be applied, so the staged content was not checked." >&2; exit 1; }
 	[ -n "$matched" ] || return 0
 	# awk reads grep's matched lines, each opening with its row number and a colon, then one blank
 	# line, then the rows. No matched line is blank, so the first blank line is that separator.

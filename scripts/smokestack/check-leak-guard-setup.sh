@@ -166,12 +166,12 @@ record_self() {
 }
 
 # The guard sources its UTF-16 decoder from its own folder when a binary file is staged, and its
-# private tier (leak-guard-private.sh) on every run.
+# private tier (leak-guard-private.sh) and its counted scans (leak-guard-scan.sh) on every run.
 copy_guard() {
 	mkdir -p "$1/$(dirname "$guard")"
 	cp "$hook" "$1/$guard"
 	cp "$(dirname "$hook")/leak-guard-decode.sh" "$(dirname "$hook")/leak-guard-private.sh" \
-		"$1/$(dirname "$guard")/"
+		"$(dirname "$hook")/leak-guard-scan.sh" "$1/$(dirname "$guard")/"
 }
 
 # A scratch folder, its pattern files and both scratch repositories. Run once here, and once more
