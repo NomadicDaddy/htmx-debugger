@@ -98,21 +98,24 @@ while read -r folder manifest; do
 		echo "leak-guard: $manifest is missing or not a blob list, so $folder was scanned." >&2
 		continue
 	fi
-	candidates=''
-	while IFS= read -r raw_line; do
-		meta="${raw_line%%$'\t'*}" path="${raw_line#*$'\t'}"
+	candidates='' read_n=0 rows=()
+	scan_lines rows "$staged_raw"
+	for raw_line in ${rows[@]+"${rows[@]}"}; do
+		read_n=$((read_n + 1)) meta="${raw_line%%$'\t'*}" path="${raw_line#*$'\t'}"
 		read -r _ new_mode _ new_blob _ <<<"$meta"
 		case "$new_mode" in 100644 | 100755) candidates="$candidates$new_blob"$'\t'"${path#"$folder"/}"$'\n' ;; esac
-	done <<<"$staged_raw"
+	done
+	scan_all raw "$read_n"
 	matched="$(SCAN_PATTERNS="$listed" pick_in "${candidates%$'\n'}" -Fx)" || exit 1
-	verified=0
-	while IFS= read -r line; do
-		[ -n "$line" ] || continue
+	total="$read_n" verified=0 read_n=0
+	scan_lines rows "$matched"
+	for line in ${rows[@]+"${rows[@]}"}; do
+		read_n=$((read_n + 1))
 		case "$policy" in *$'\n'"$folder/${line#*$'\t'}"$'\n'*) continue ;; esac
 		scanned+=(":(exclude,literal)$folder/${line#*$'\t'}")
 		verified=$((verified + 1))
-	done <<<"$matched"
-	total="$(scan_count "$staged_raw" .)" || exit 1
+	done
+	scan_all matched "$read_n"
 	if [ "$verified" -gt 0 ]; then
 		echo "leak-guard: $verified staged file(s) in $folder match $manifest and were not scanned for content; their names were checked for key files." >&2
 	fi
@@ -200,14 +203,14 @@ path_hits="$(pick_in "$added" -nE -e "$path_pattern")" || exit 1
 # The PEM walk reads a diff with one line of context, not $added: a body pasted under a committed
 # header (the likeliest leak) pairs an addition with a context line. pem_scan TEXT prints one per key.
 pem_scan() {
-	local pem_diff pem_header_lines pem_line_no pem_pair pem_header_line pem_next_line
+	local pem_diff pem_header_lines pem_line_no pem_pair pem_header_line pem_next_line scan_out=''
 	# Removed lines and "\ No newline" markers are not in the staged file, so the next line kept is
 	# the one after the header there (Roger, 887d656).
 	pem_diff="$(pick_in "$1" -vE '^(-|\\)')" || exit 1
 	# Only header lines and the line after each can decide the rule, so only those few are walked.
 	pem_header_lines="$(pick_in "$pem_diff" -nEi -e "^[+ ].*${pem_header_pattern}")" || exit 1
-	pem_header_lines="$(cut -d: -f1 <<<"$pem_header_lines")" || exit 1
-	for pem_line_no in $pem_header_lines; do
+	scan_cut "$pem_header_lines" -d: -f1
+	for pem_line_no in $scan_out; do
 		pem_pair="$(printf '%s\n' "$pem_diff" | sed -n "${pem_line_no},$((pem_line_no + 1))p")" || exit 1
 		pem_header_line="${pem_pair%%$'\n'*}"
 		pem_next_line=''

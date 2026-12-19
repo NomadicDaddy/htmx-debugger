@@ -21,6 +21,18 @@ set -euo pipefail
 # leave it. Nothing here can fail the install.
 set_hooks_path() {
 	local rel current live scope=--local
+	# A fork opted in with hooks-outside-tree.ts --fork runs a verified copy kept under its git common
+	# directory, on every branch. Refresh that copy from the recorded source branch's git objects,
+	# never from this checkout, and never point the hooks path back into the tree. A refusal keeps
+	# the copy in use and is reported; it does not fail the install.
+	if [ -n "$(git config --local --get smokestack.hooksSourceRef 2>/dev/null || true)" ]; then
+		if command -v bun >/dev/null 2>&1 && [ -f "$(dirname "$0")/hooks-outside-tree.ts" ]; then
+			bun "$(dirname "$0")/hooks-outside-tree.ts" --refresh || true
+		else
+			echo "leak-guard: this clone runs hooks outside the tree; refresh them with hooks-outside-tree.ts --refresh." >&2
+		fi
+		return 0
+	fi
 	# Asked of git from inside the folder: two spellings of one path (a mount, a drive letter) never
 	# compare equal as strings, and git answers relative to the top of the working tree either way.
 	rel="$(cd "$(dirname "$0")" && git rev-parse --show-prefix 2>/dev/null)" || return 0

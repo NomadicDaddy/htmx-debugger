@@ -54,6 +54,52 @@ set -euo pipefail
 # .githooks in smokestack itself.
 hooks_dir="$(dirname "$0")"
 
+# The leak guard's verdict, read by commit-msg, belongs to this attempt only (Roger #107155): one
+# left by an earlier attempt is removed before anything below runs, and the one this attempt writes
+# is removed again if the attempt is refused.
+guard_verdict="$(git rev-parse --git-path leak-guard-verdict)"
+rm -f "$guard_verdict"
+guard_marker=''
+on_exit() {
+	status=$?
+	[ -z "$guard_marker" ] || rm -f "$guard_marker"
+	[ "$status" = 0 ] || rm -f "$guard_verdict"
+	exit "$status"
+}
+trap on_exit EXIT
+
+# The repository's own first hook, .githooks/pre-commit-first, runs before every check below, the
+# leak guard included. It runs as a direct child of this shell, never exec'd, wrapped or sent to
+# the background, and this shell runs every later check itself: Summon takes the hook's parent as
+# the commit in flight, so that parent has to live until the last check is done (Morgan #103697,
+# #104279). It keeps git's environment, since it may read what the commit stages, and runs from
+# the checkout's root, where git starts every hook. It is present when git's index has it or the
+# disk has anything at its path, a dangling link included, and absent only when neither does. A
+# present hook must be tracked at 100755, the one rule on every platform, since Git Bash's [ -x ]
+# says yes to any file that starts with #!, and must be a file on disk. Otherwise the commit stops,
+# since a first hook skipped would let the commit through without the check its repository put
+# first. smokestack never delivers this file (record pre-commit-runs-a-repository-first-hook).
+first_hook=".githooks/pre-commit-first"
+first_entry=$(git ls-files --stage -- "$first_hook")
+if [ -n "$first_entry" ] || [ -e "$first_hook" ] || [ -L "$first_hook" ]; then
+	first_mode=${first_entry%% *}
+	if [ "$first_mode" != '100755' ]; then
+		echo "x pre-commit: $first_hook is not tracked as executable, so the commit was stopped." >&2
+		echo "  git's index has it at ${first_mode:-no entry}; only 100755 runs." >&2
+		echo "  Track it as executable with: git add --chmod=+x $first_hook" >&2
+		exit 1
+	fi
+	if [ ! -f "$first_hook" ]; then
+		echo "x pre-commit: $first_hook is tracked but not a file on disk, so the commit was stopped." >&2
+		echo "  Restore it with: git checkout -- $first_hook" >&2
+		exit 1
+	fi
+	echo "pre-commit: $first_hook"
+	if ! "$first_hook" "$@"; then
+		echo "x pre-commit: $first_hook failed, so the commit was stopped." >&2
+		exit 1
+	fi
+fi
 # .aidd stays untracked in every repository (Phillip #21448). A repository with no push remote never
 # runs the pre-push history guard, so this is what stops `git add -f` from tracking it again (#21477).
 # It reads the index, so ignored .aidd files on disk never count, and it refuses only additions and
@@ -71,24 +117,41 @@ echo "pre-commit: leak-guard"
 # A clean guard run ends by writing this marker (finish_clean in leak-guard-scan.sh). A guard killed
 # with an exit of 0 never writes it, so that 0 alone does not let the commit through.
 guard_marker="$(mktemp)" || { echo "x pre-commit: no temporary file for the leak guard's marker." >&2; exit 1; }
-trap 'rm -f "$guard_marker"' EXIT
+# Git for Windows reads a hook killed by a signal as a pass, and once this hook is killed nothing is
+# left to read the marker. So the verdict is also written for commit-msg, which refuses a commit
+# without one: the tree taken here, before the guard reads the index, so a change made mid-scan does
+# not match (killed-pre-commit-hook-lets-commit-through).
+guard_tree="$(git write-tree)" || { echo "x pre-commit: the staged tree could not be read for the leak guard." >&2; exit 1; }
 LEAK_GUARD_MARKER="$guard_marker" bash "$hooks_dir/leak-guard.sh"
 if [ "$(cat "$guard_marker")" != 'leak-guard: finished' ]; then
 	echo "x pre-commit: the leak guard did not finish, so the commit was stopped." >&2
 	exit 1
 fi
+printf 'leak-guard: finished on %s\n' "$guard_tree" >"$guard_verdict" || { echo "x pre-commit: the leak guard's verdict could not be written." >&2; exit 1; }
 
 # The repository's own pre-commit, kept in .githooks, runs after ours. git runs hooks from one
 # folder, and in a repository that takes this file that folder is scripts/smokestack/hooks, so
 # nothing else would run it. A file there carrying smokestack's ownership line is a delivered copy
-# (in smokestack itself, this file), never the repository's own, and is not run.
+# (in smokestack itself, this file), never the repository's own, and is not run. As for the first
+# hook, git's index decides whether it may run: only 100755 counts, on every platform. It is
+# present when the index has it or the disk has anything at its path, a dangling link included,
+# and a present hook not tracked at 100755, or not a file on disk, is named and skipped, never
+# silently (record remediation-20261218-own-hooks-judge-executable-by-index-mode).
 own_hook=".githooks/$(basename "$0")"
-if [ -f "$own_hook" ] && ! grep -q 'smokestack owns this file' "$own_hook"; then
-	if [ -x "$own_hook" ]; then
-		echo "pre-commit: $own_hook"
-		"$own_hook" "$@"
+# Under set -e, a failed index read stops this hook and so the commit: the safe direction.
+own_entry=$(git ls-files --stage -- "$own_hook")
+own_mode=${own_entry%% *}
+if [ -f "$own_hook" ] && grep -q 'smokestack owns this file' "$own_hook"; then
+	:
+elif [ "$own_mode" = '100755' ] && [ -f "$own_hook" ]; then
+	echo "pre-commit: $own_hook"
+	"$own_hook" "$@"
+elif [ -n "$own_entry" ] || [ -e "$own_hook" ] || [ -L "$own_hook" ]; then
+	echo "pre-commit: $own_hook is not executable, so it was not run" >&2
+	if [ "$own_mode" = '100755' ]; then
+		echo "  git tracks it at 100755, but it is not a file on disk." >&2
 	else
-		echo "pre-commit: $own_hook is not executable, so it was not run" >&2
+		echo "  git's index has it at ${own_mode:-no entry}; only a file tracked at 100755 runs." >&2
 	fi
 fi
 

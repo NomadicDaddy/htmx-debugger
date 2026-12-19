@@ -6,8 +6,6 @@
 # change it in smokestack. Like that file it must run under bash 3.2.
 # shellcheck shell=bash
 
-# Tier 2: private literals from the user-level pattern file.
-#
 # The pattern file is per-machine, not per-repo, so it names every private sibling — including
 # whichever one is being committed to right now. A repository cannot leak its own identity to
 # itself: the name is already its directory, its remote URL, and its package name, and it says it
@@ -204,22 +202,23 @@ numbered_additions() {
 }
 
 # "<section> <line>" for each row whose text matches a private pattern, once however many patterns
-# it matches, in row order. The text column alone is matched, so a number never is. Each step is its
-# own: in one pipeline a failure before grep left grep no input, and pipefail reported grep's 1, read
-# as no match. The rows are picked in one awk pass, linear in rows plus matches: a bash loop that
-# tested each row against every match took hours on a 505-file commit (Carl #78806, #79009).
+# it matches, in row order. The text column alone is matched, so a number never is. Each step checks
+# its own exits (a failure before grep once left it no input, read as no match). One awk pass picks
+# the rows, linear in rows plus matches (a bash loop took hours on 505 files, Carl #78806, #79009).
 private_hits() {
-	local rows="$1" text matched status=0
+	local rows="$1" text rows_n matched status=0 scan_out='' scan_n=''
 	[ -n "$rows" ] || return 0
-	text="$(cut -f3- <<<"$rows")" || exit 1
-	# nonempty: private_hits runs only from warn_private, which runs only when local_hits matched.
-	matched="$(SCAN_SOFT=1 pick_in "$text" -nEi "${pattern_args[@]}")" || status=$?
+	scan_cut "$rows" -f3- && text="$scan_out" rows_n="$scan_n"
+	matched="$(SCAN_SOFT=1 pick_in "$text" -nEi "${pattern_args[@]}")" || status=$? # nonempty: only from warn_private, after local_hits matched
 	[ "$status" = 0 ] || { echo "x leak-guard: a private pattern could not be applied, so the staged content was not checked." >&2; exit 1; }
 	[ -n "$matched" ] || return 0
-	# awk reads grep's matched lines, each opening with its row number and a colon, then one blank
-	# line, then the rows. No matched line is blank, so the first blank line is that separator.
-	awk -F'\t' 'part == 0 { if ($0 == "") { part = 1; next } sub(/:.*/, ""); want[$0]; next }
-		(++row in want) { print $1, $2 }' <<<"$matched"$'\n\n'"$rows" || exit 1
+	scan_tally "$matched" '' || scan_refuse 'its lines could not be counted'
+	# awk reads grep's matched lines ("<row>:…", never blank), one blank line, then the rows. At its
+	# end it fails unless it read every row (3) and printed each wanted row once (4).
+	printf '%s\n\n%s\n' "$matched" "$rows" | awk -F'\t' -v rows_expected="$rows_n" -v want_expected="$scan_n" 'part == 0 { if ($0 == "") { part = 1; next } sub(/:.*/, ""); if (!($0 in want)) wanted++; want[$0]; next }
+		(++row in want) { print $1, $2; printed++ }
+		END { if (row != rows_expected) exit 3; if (wanted != want_expected || printed != wanted) exit 4 }'
+	[ "${PIPESTATUS[0]} ${PIPESTATUS[1]}" = '0 0' ] || scan_refuse 'the private rows could not be matched'
 }
 
 # One warning per matching line, with its file (control characters shown as ?) and new-file line,
@@ -242,9 +241,9 @@ warn_private() {
 	sections="$(printf '%s\n' "$patch" | awk '/^diff --git /{ s++ } END { print s + 0 }')" || exit 1
 	# shellcheck disable=SC2154 # scanned is set by leak-guard.sh, nonempty: it starts as (.)
 	git diff --cached --name-status -z -- "${scanned[@]}" | {
-		local status name first last section=0 dir own safe sec line total=0 expected=0 hit at=0 count=0 control
-		local had_lc_all=0 caller_lc_all=''
-		local -a hit_sec hit_line
+		local status name first last section=0 dir own safe total=0 expected=0 hit at=0 count=0 control
+		local had_lc_all=0 caller_lc_all='' own_n
+		local -a hit_sec hit_line exp_rows hit_rows own_rows
 		# Every control character, listed one by one rather than as a range a locale could reorder, so a
 		# name is made safe in this shell: each control byte shows as ?, as LC_ALL=C tr did.
 		control="[$(printf '\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177')]" || exit 1
@@ -263,13 +262,13 @@ warn_private() {
 			printf 'leak-guard warning: %s:%s: internal reference: make it generic, or confirm the use is appropriate\n' "$safe" "$1" >&2 || exit 1
 			total=$((total + 1))
 		}
-		while IFS= read -r hit; do [ -n "$hit" ] && expected=$((expected + 1)); done <<<"$local_hits"
-		# Read once into two arrays. A hit the cursor passes with no file to claim it is never warned
-		# on, so the count check below refuses rather than dropping it.
-		while read -r sec line; do
-			[ -n "$sec" ] || continue
-			hit_sec[count]=$sec hit_line[count]=$line count=$((count + 1))
-		done <<<"$hits"
+		scan_lines exp_rows "$local_hits"
+		for _ in ${exp_rows[@]+"${exp_rows[@]}"}; do expected=$((expected + 1)); done; scan_all expected "$expected"
+		# Read once into two arrays. A hit no file claims is never warned on, so the check below refuses.
+		scan_lines hit_rows "$hits"
+		for hit in ${hit_rows[@]+"${hit_rows[@]}"}; do
+			hit_sec[count]="${hit%% *}" hit_line[count]="${hit#* }" count=$((count + 1))
+		done; scan_all hits "$count"
 		while IFS= read -r -d '' status; do
 			case "$status" in
 			R* | C*) { IFS= read -r -d '' name && IFS= read -r -d '' name; } || exit 1 ;;
@@ -284,7 +283,8 @@ warn_private() {
 			if [ -n "$dir" ]; then
 				own="$(numbered_additions <"$dir/u0")" || exit 1
 				own="$(private_hits "$own")" || exit 1
-				while read -r sec line; do [ "$sec" != 0 ] || warn_at "$line"; done <<<"$own"
+				scan_lines own_rows "$own" && own_n=0
+				for hit in ${own_rows[@]+"${own_rows[@]}"}; do own_n=$((own_n + 1)); [ "${hit%% *}" != 0 ] || warn_at "${hit#* }"; done; scan_all decoded "$own_n"
 				continue
 			fi
 			while [ "$at" -lt "$count" ] && [ "${hit_sec[at]}" -le "$last" ]; do

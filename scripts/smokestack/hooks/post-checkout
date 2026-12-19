@@ -7,13 +7,30 @@
 # smokestack's ownership line is a delivered copy (in smokestack itself, this file), never the
 # repository's own, and is not run. git ignores what this hook returns.
 #
+# Whether the own hook may run is read from git's index, not the disk: only 100755 counts, on every
+# platform, since Git Bash's [ -x ] says yes to any file that starts with #!. It is present when
+# the index has it or the disk has anything at its path, a dangling link included. A present hook
+# that is not tracked at 100755, or is not a file on disk, is named and skipped, never silently
+# (record remediation-20261218-own-hooks-judge-executable-by-index-mode).
+#
 # smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
 # smokestack; every repository that takes it holds a byte-identical copy.
 own_hook=".githooks/$(basename "$0")"
-[ -f "$own_hook" ] || exit 0
-grep -q 'smokestack owns this file' "$own_hook" && exit 0
-if [ ! -x "$own_hook" ]; then
+own_entry=$(git ls-files --stage -- "$own_hook")
+own_mode=${own_entry%% *}
+if [ -z "$own_entry" ] && [ ! -e "$own_hook" ] && [ ! -L "$own_hook" ]; then
+	exit 0
+fi
+if [ -f "$own_hook" ] && grep -q 'smokestack owns this file' "$own_hook"; then
+	exit 0
+fi
+if [ "$own_mode" != '100755' ] || [ ! -f "$own_hook" ]; then
 	echo "$(basename "$0"): $own_hook is not executable, so it was not run" >&2
+	if [ "$own_mode" = '100755' ]; then
+		echo "  git tracks it at 100755, but it is not a file on disk." >&2
+	else
+		echo "  git's index has it at ${own_mode:-no entry}; only a file tracked at 100755 runs." >&2
+	fi
 	exit 0
 fi
 exec "$own_hook" "$@"

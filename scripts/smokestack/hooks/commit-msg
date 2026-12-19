@@ -1,0 +1,78 @@
+#!/bin/sh
+# commit-msg: refuses a commit unless the leak guard finished on exactly the tree being committed.
+#
+# Git for Windows reads a hook killed by a signal (TERM, KILL, HUP) as a pass, so a pre-commit
+# stopped mid-guard let its commit through, a staged secret included (#107007). The pre-commit hook
+# now writes the guard's verdict, naming the staged tree it took before the guard ran, only once the
+# guard has finished; this hook, which git runs after pre-commit and before writing the commit,
+# refuses unless that verdict names the tree git is about to commit. The verdict is removed here on
+# every outcome, so it never passes a later commit.
+#
+# Its limits, stated so nobody reads more into it: this hook, killed, reads as a pass in the same
+# way, so it narrows the window to this short step rather than closing it; the verdict covers the
+# leak guard only, so killing a later pre-commit step (the fast qc) still skips that step;
+# `git commit --no-verify` skips both hooks, as git defines; and a clean `git merge`, cherry-pick,
+# revert, squash, fixup and a plain rebase run no guard, before this hook and after it. A reword
+# in `rebase -i` runs pre-commit first, so it is bound like any commit.
+#
+# smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
+# smokestack; every repository that takes it holds a byte-identical copy.
+set -eu
+
+# A Git client can set these for the hooks it runs, and each changes how git reads the pathspec
+# below that finds the repository's own hook, so they are cleared as pre-commit clears them
+# (Steward #80385, Roger #107155).
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+
+verdict="$(git rev-parse --git-path leak-guard-verdict)"
+found=''
+if [ -f "$verdict" ]; then
+	found="$(cat "$verdict")"
+fi
+rm -f "$verdict"
+
+# A clean merge made by `git merge` runs this hook without pre-commit, so no guard ran and no
+# verdict exists; it stays exactly as unguarded as before this hook. Only that case passes: a merge
+# in progress (MERGE_HEAD) and this hook handed git's own MERGE_MSG, matched by its resolved path,
+# not its name. The commit that concludes a conflicted merge hands COMMIT_EDITMSG and stays bound.
+in_git_merge() {
+	[ -e "$(git rev-parse --git-path MERGE_HEAD)" ] || return 1
+	[ -f "${1:-}" ] || return 1
+	given="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
+	merge_msg="$(cd "$(git rev-parse --absolute-git-dir)" && pwd -P)/MERGE_MSG"
+	[ "$given" = "$merge_msg" ]
+}
+
+tree="$(git write-tree)"
+if in_git_merge "${1:-}"; then
+	:
+elif [ "$found" != "leak-guard: finished on $tree" ]; then
+	echo "x commit-msg: the leak guard has no finished verdict for this commit's tree, so the commit was stopped." >&2
+	if [ -z "$found" ]; then
+		echo "  pre-commit did not finish its leak guard: it was stopped, or did not run." >&2
+	else
+		echo "  The verdict found does not name this tree: the index changed after the guard read it." >&2
+	fi
+	echo "  Run the commit again so the guard can finish." >&2
+	exit 1
+fi
+
+# The repository's own commit-msg, kept in .githooks, runs after ours, as the pre-commit hooks run
+# theirs: a file there carrying smokestack's ownership line is a delivered copy (in smokestack
+# itself, this file), never the repository's own, and only a file git tracks at 100755 runs
+# (record remediation-20261218-own-hooks-judge-executable-by-index-mode).
+own_hook=".githooks/$(basename "$0")"
+own_entry=$(git ls-files --stage -- "$own_hook")
+own_mode=${own_entry%% *}
+if [ -f "$own_hook" ] && grep -q 'smokestack owns this file' "$own_hook"; then
+	:
+elif [ "$own_mode" = '100755' ] && [ -f "$own_hook" ]; then
+	"$own_hook" "$@"
+elif [ -n "$own_entry" ] || [ -e "$own_hook" ] || [ -L "$own_hook" ]; then
+	echo "commit-msg: $own_hook is not executable, so it was not run" >&2
+	if [ "$own_mode" = '100755' ]; then
+		echo "  git tracks it at 100755, but it is not a file on disk." >&2
+	else
+		echo "  git's index has it at ${own_mode:-no entry}; only a file tracked at 100755 runs." >&2
+	fi
+fi

@@ -53,14 +53,26 @@ printf '%s\n' "$refs" | bash "$hooks_dir/screenshot-guard.sh"
 # The repository's own pre-push, kept in .githooks, runs after ours. git runs hooks from one
 # folder, and in a repository that takes this file that folder is scripts/smokestack/hooks, so
 # nothing else would run it. A file there carrying smokestack's ownership line is a delivered copy
-# (in smokestack itself, this file), never the repository's own, and is not run.
+# (in smokestack itself, this file), never the repository's own, and is not run. git's index
+# decides whether it may run: only 100755 counts, on every platform. It is present when the index
+# has it or the disk has anything at its path, a dangling link included, and a present hook not
+# tracked at 100755, or not a file on disk, is named and skipped, never silently (record
+# remediation-20261218-own-hooks-judge-executable-by-index-mode).
 own_hook=".githooks/$(basename "$0")"
-if [ -f "$own_hook" ] && ! grep -q 'smokestack owns this file' "$own_hook"; then
-	if [ -x "$own_hook" ]; then
-		echo "pre-push: $own_hook"
-		printf '%s\n' "$refs" | "$own_hook" "$@"
+# Under set -e, a failed index read stops this hook and so the push: the safe direction.
+own_entry=$(git ls-files --stage -- "$own_hook")
+own_mode=${own_entry%% *}
+if [ -f "$own_hook" ] && grep -q 'smokestack owns this file' "$own_hook"; then
+	:
+elif [ "$own_mode" = '100755' ] && [ -f "$own_hook" ]; then
+	echo "pre-push: $own_hook"
+	printf '%s\n' "$refs" | "$own_hook" "$@"
+elif [ -n "$own_entry" ] || [ -e "$own_hook" ] || [ -L "$own_hook" ]; then
+	echo "pre-push: $own_hook is not executable, so it was not run" >&2
+	if [ "$own_mode" = '100755' ]; then
+		echo "  git tracks it at 100755, but it is not a file on disk." >&2
 	else
-		echo "pre-push: $own_hook is not executable, so it was not run" >&2
+		echo "  git's index has it at ${own_mode:-no entry}; only a file tracked at 100755 runs." >&2
 	fi
 fi
 
