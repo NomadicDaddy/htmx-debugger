@@ -4,3 +4,6 @@
 **/.vscode
 .build.ps1
 package-lock.json
+
+# smokestack's managed hooks: delivered and pinned by checksum, never reformatted here
+/scripts/smokestack/
