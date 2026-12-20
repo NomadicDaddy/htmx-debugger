@@ -11,7 +11,8 @@
  * links, each byte-identical to the verified blob and, on POSIX, executable exactly when the lock
  * records 100755. Windows has no executable bit to compare, and git there runs any hook file.
  *
- * It imports only node modules because a fork can take only the hook groups, and sits beside
+ * It imports only node modules, and uses no Bun global, because a fork can take only the hook
+ * groups and a carrier may type-check them with Node's types alone. It sits beside
  * hooks-outside-tree.ts in both the owner (.githooks) and a target (scripts/smokestack/hooks).
  * test/hooks-outside-tree-worktrees.test.ts holds its lock reading, hashing and git resolution to
  * lib/shared-core.
@@ -19,6 +20,7 @@
  * smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
  * smokestack; every repository that takes it holds a byte-identical copy.
  */
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
 	chmodSync,
@@ -37,8 +39,11 @@ export const SOURCE_REF_KEY = 'smokestack.hooksSourceRef';
 export const HOOKS_PREFIX = 'scripts/smokestack/hooks/';
 const LOCK_FILE = 'scripts/smokestack/smokestack.lock';
 const VARIANT = `${HOOKS_PREFIX}pre-commit-leak-guard-only`;
+// Node's spawnSync stops a child past 1 MiB of output unless told otherwise, where Bun.spawnSync
+// never did; a blob or listing past this cap reads as a failed call and so is refused, not cut.
+const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
 
-export interface VerifiedHook {
+interface VerifiedHook {
 	body: Uint8Array;
 	mode: '100644' | '100755';
 	name: string;
@@ -59,12 +64,8 @@ function fold(name: string): string {
 
 /** This process's environment without the repository variables git names, or null. */
 function isolatedEnv(): null | Record<string, string> {
-	const asked = Bun.spawnSync(['git', 'rev-parse', '--local-env-vars'], {
-		stderr: 'pipe',
-		stdout: 'pipe',
-		windowsHide: true,
-	});
-	if (asked.exitCode !== 0) return null;
+	const asked = spawnSync('git', ['rev-parse', '--local-env-vars'], { windowsHide: true });
+	if (asked.status !== 0) return null;
 	const drop = new Set(asked.stdout.toString().split(/\s+/u).filter(Boolean).map(fold));
 	const env: Record<string, string> = {};
 	for (const [name, value] of Object.entries(process.env)) {
@@ -79,20 +80,27 @@ export function git(
 ): { bytes: Uint8Array; ok: boolean; text: string } {
 	const env = isolatedEnv();
 	if (env === null) return { bytes: new Uint8Array(), ok: false, text: '' };
-	const run = Bun.spawnSync(
-		['git', '-C', root, '--no-optional-locks', '-c', 'core.fsmonitor=false', ...args],
-		{ env, stderr: 'pipe', stdout: 'pipe', windowsHide: true },
+	const run = spawnSync(
+		'git',
+		['-C', root, '--no-optional-locks', '-c', 'core.fsmonitor=false', ...args],
+		{ env, maxBuffer: MAX_GIT_OUTPUT, windowsHide: true },
 	);
 	const bytes = new Uint8Array(run.stdout);
-	return { bytes, ok: run.exitCode === 0, text: new TextDecoder().decode(bytes).trim() };
+	return { bytes, ok: run.status === 0, text: new TextDecoder().decode(bytes).trim() };
 }
 
-/** sha256 of a file's text with CRLF read as LF, as lib/shared-core/lock.ts hashText. */
+/**
+ * sha256 of a file's text with CRLF read as LF, as lib/shared-core/lock.ts hashText.
+ * @public smokestack's tests hold it to lib/shared-core; a carrier runs this file, never imports it.
+ */
 export function hashText(text: string): string {
 	return createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
 }
 
-/** Every entry the lock records under the hooks folder, by installed path; throws on a bad lock. */
+/**
+ * Every entry the lock records under the hooks folder, by installed path; throws on a bad lock.
+ * @public smokestack's tests hold it to lib/shared-core; a carrier runs this file, never imports it.
+ */
 export function lockedHooks(text: string): Map<string, Entry> {
 	const lock: unknown = JSON.parse(text);
 	const groups = (lock as { groups?: unknown } | null)?.groups;

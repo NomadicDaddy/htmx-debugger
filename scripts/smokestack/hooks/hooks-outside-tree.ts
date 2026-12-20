@@ -44,14 +44,14 @@ import {
 	verifiedAt,
 } from './hooks-outside-copy.ts';
 
-export interface Result {
+interface Result {
 	code: 0 | 1;
 	message: string;
 }
 
 type Selected = Extract<Verified, { ok: true }>;
 
-export function sourceRef(root: string): null | string {
+function sourceRef(root: string): null | string {
 	const value = scoped(root, '--local', SOURCE_REF_KEY);
 	return value === null || value === '' ? null : value;
 }
@@ -129,7 +129,10 @@ function install(
 	return { code: 0, message: `leak-guard: hooks run from ${folder} (verified at ${at.branch}).` };
 }
 
-/** Refreshes and selects the copy for the clone holding `root`; not opted in, does nothing. */
+/**
+ * Refreshes and selects the copy for the clone holding `root`; not opted in, does nothing.
+ * @public smokestack's tests drive it; a carrier runs this file by path, never imports it.
+ */
 export function refresh(root: string): Result {
 	const branch = sourceRef(root);
 	if (branch === null) return { code: 0, message: '' };
@@ -145,6 +148,7 @@ export function refresh(root: string): Result {
 /**
  * Verifies `branch` once, publishes and selects that set, and only then records the branch as the
  * source. A refused opt-in leaves both config values and the dispatch as they were.
+ * @public smokestack's tests drive it; a carrier runs this file by path, never imports it.
  */
 export function optIn(root: string, branch: string): Result {
 	const refuse = (reason: string): Result => ({
