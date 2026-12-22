@@ -33,7 +33,7 @@ scan_refuse() {
 # forms the guard's callers use, so no flag that stops grep reading early (-q, -m, -l) reaches a pipe
 # whose printf has to write all of its text. A: an optional mode bundle, then one pattern that is not
 # an option. B: a bundle, then one or more `-e OPERAND` pairs, each operand data. C (MANIFEST=1,
-# pick_in under SCAN_PATTERNS): a bundle alone, since the patterns come from -f.
+# pick under SCAN_PATTERNS): a bundle alone, since the patterns come from -f.
 scan_args() {
 	local manifest="$1" bundle=0
 	shift
@@ -138,15 +138,19 @@ line_matches() {
 	return "$found"
 }
 
-# scan_lines NAME TEXT: sets the array NAME to the non-empty lines of TEXT, split in this shell, and
-# scan_expect to how many there are, proved by a counted scan (grep -c .: each loop's lines start in
-# ASCII). Spaces, tabs, backslashes and glob characters stay as they are. NAME is always one of the
-# guard's own names.
+# scan_lines NAME TEXT [COUNT]: sets the array NAME to the non-empty lines of TEXT, split in this
+# shell, and scan_expect to how many there are, proved by a counted scan (grep -c .: each loop's lines
+# start in ASCII), or COUNT when pick has already proved it for a TEXT with no empty line. Spaces,
+# tabs, backslashes and glob characters stay as they are. NAME is always one of the guard's own names.
 scan_lines() {
 	local had=0 name='^[a-z_]+$'
 	[[ $1 =~ $name ]] || scan_refuse "scan_lines was given the name $1"
-	scan_tally "$2" . || scan_refuse 'its lines could not be counted'
-	scan_expect="$scan_n"
+	if [ -n "${3-}" ]; then
+		scan_expect="$3"
+	else
+		scan_tally "$2" . || scan_refuse 'its lines could not be counted'
+		scan_expect="$scan_n"
+	fi
 	local IFS=$'\n'
 	case $- in *f*) had=1 ;; esac
 	set -f
@@ -175,33 +179,57 @@ scan_cut() {
 	[ "$scan_n" = "$lines" ] || scan_refuse "cut printed $scan_n line(s) for $lines"
 }
 
-# pick_in TEXT GREP-ARGS...: prints the lines of TEXT grep selects, exactly, once a count agrees.
+# pick NAME TEXT GREP-ARGS...: sets NAME to the lines of TEXT grep selects, as $(…) would hold them,
+# and scan_n to how many, once a count agrees. It runs in the caller's shell, so the proved count is
+# the caller's to reuse rather than scan again. The counted pass runs first, and a proved count of 0
+# is the answer, as it is for picks: the text is not read a second time for lines it cannot hold.
+# Every other outcome, refusal and message is pick_in's.
 # A grep error refuses with "grep failed", or returns 2 when SCAN_SOFT=1, for a caller that names
 # the failure itself. With SCAN_PATTERNS set, each pass also reads it as a pattern list (-f), since a
-# process substitution in the arguments could be read only once.
-pick_in() {
-	local text="$1" out status=0 count lines=0 counted=0 manifest=0
-	shift
-	[ -z "${SCAN_PATTERNS:-}" ] || manifest=1
-	scan_args "$manifest" "$@"
-	out="$(scan_feed "$text" "${SCAN_PATTERNS:-}" "$@"; s=$?; printf x; exit "$s")" || status=$?
-	[ "$status" != 200 ] || exit 1
-	if [ "$status" -gt 1 ]; then
-		[ -z "${SCAN_SOFT:-}" ] || return 2
-		echo "x leak-guard: grep failed ($status), so the staged content was not checked." >&2
-		exit 1
-	fi
-	case "$out" in *x) out="${out%x}" ;; *) scan_refuse 'grep printed no end marker' ;; esac
-	count="$(scan_feed "$text" "${SCAN_PATTERNS:-}" -c "$@")" || counted=$?
-	[ "$counted" != 200 ] || exit 1
-	{ [ "$counted" = "$status" ] && scan_agrees "$status" "$count"; } || scan_refuse "grep exited $status, grep -c exited $counted with '$count'"
-	if [ -n "$out" ]; then
+# process substitution in the arguments could be read only once. NAME is one of the guard's own.
+pick() {
+	local pick_var="$1" pick_text="$2" pick_out='' pick_status=0 pick_count pick_counted=0
+	local pick_manifest=0 pick_names='^[a-z_]+$' pick_proved
+	{ [[ $pick_var =~ $pick_names ]] && [[ $pick_var != pick_* && $pick_var != scan_* ]]; } ||
+		scan_refuse "pick was given the name $pick_var"
+	shift 2
+	[ -z "${SCAN_PATTERNS:-}" ] || pick_manifest=1
+	scan_args "$pick_manifest" "$@"
+	pick_count="$(scan_feed "$pick_text" "${SCAN_PATTERNS:-}" -c "$@")" || pick_counted=$?
+	[ "$pick_counted" != 200 ] || exit 1
+	# Only a count whose exit agrees is an answer. Any other is judged after the lines pass, as
+	# pick_in judged it: a grep error there is the grep failure, and otherwise the count refuses.
+	pick_proved=0
+	if [ "$pick_counted" -le 1 ] && scan_agrees "$pick_counted" "$pick_count"; then pick_proved=1; fi
+	if [ "$pick_proved" = 0 ] || [ "$pick_count" -gt 0 ]; then
+		pick_out="$(scan_feed "$pick_text" "${SCAN_PATTERNS:-}" "$@"; s=$?; printf x; exit "$s")" || pick_status=$?
+		pick_answered "$pick_status" || return 2
+		case "$pick_out" in *x) pick_out="${pick_out%x}" ;; *) scan_refuse 'grep printed no end marker' ;; esac
+		{ [ "$pick_proved" = 1 ] && [ "$pick_status" = 0 ]; } ||
+			scan_refuse "grep exited $pick_status, grep -c exited $pick_counted with '$pick_count'"
 		# Every selected line ends in a newline; the count of lines is read back the same proved way.
-		scan_tally "${out%$'\n'}" '' || scan_refuse 'its lines could not be counted'
-		lines="$scan_n"
+		# Nothing printed is no line, never the one line an empty text feeds grep.
+		scan_n=0
+		if [ -n "$pick_out" ]; then
+			scan_tally "${pick_out%$'\n'}" '' || scan_refuse 'its lines could not be counted'
+		fi
+		[ "$scan_n" = "$pick_count" ] || scan_refuse "grep printed $scan_n line(s) for a count of $pick_count"
+		# As $(…) does. ${…%…} only where it matches: on a text it does not end, bash tries every
+		# suffix, quadratic in the text (16,000 lines took 10 s).
+		while [[ $pick_out == *$'\n' ]]; do pick_out="${pick_out%$'\n'}"; done
 	fi
-	[ "$lines" = "$count" ] || scan_refuse "grep printed $lines line(s) for a count of $count"
-	printf '%s' "$out"
+	scan_n="$pick_count"
+	eval "$pick_var=\$pick_out"
+}
+
+# pick_answered STATUS: true when grep answered (0 or 1). It stops the guard on a feed that was cut
+# short (200) or a grep error (above 1), or returns 1 for a grep error when SCAN_SOFT=1.
+pick_answered() {
+	[ "$1" != 200 ] || exit 1
+	[ "$1" -gt 1 ] || return 0
+	[ -z "${SCAN_SOFT:-}" ] || return 1
+	echo "x leak-guard: grep failed ($1), so the staged content was not checked." >&2
+	exit 1
 }
 
 # The marker pre-commit reads: a guard that exits 0 without writing it did not finish. Every clean

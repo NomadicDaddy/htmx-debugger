@@ -110,13 +110,15 @@ added_diff() {
 	sed '1,2d' "$4.raw" >"$4" || decode_refuse 'sed failed on a staged binary file'
 }
 
-# select_lines FILE GREP-ARGS...: the lines of FILE grep selects, as a counted scan (pick_in in
-# leak-guard-scan.sh). Called in this shell, so a refusal stops the guard.
+# select_lines FILE GREP-ARGS...: the lines of FILE grep selects, as a counted scan (pick in
+# leak-guard-scan.sh), each ending in a newline. Called in this shell, so a refusal stops the guard.
+# The guard selects only lines starting +, never an empty one, so none is lost to pick's trim.
 select_lines() {
-	local file="$1" text
+	local file="$1" text selected
 	shift
 	text="$(<"$file")" || decode_refuse 'grep could not read a staged binary file'
-	pick_in "$text" "$@" || decode_refuse 'grep could not read a staged binary file'
+	pick selected "$text" "$@" || decode_refuse 'grep could not read a staged binary file'
+	[ -z "$selected" ] || printf '%s\n' "$selected"
 }
 
 # Reads every staged file git calls binary into a folder under $decoded (its path, its added lines,

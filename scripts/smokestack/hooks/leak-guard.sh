@@ -29,9 +29,9 @@ set -euo pipefail
 # simple-git-hooks) may call this guard without the delivered pre-commit (#80385, Roger #80605).
 unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
-# Every scan is counted (pick_in, picks, scan_count in leak-guard-scan.sh beside this file): a grep
-# killed mid-scan exits 0 or 1 like an answer, and only a count that agrees proves one. In a $(…) a
-# refusal ends only that subshell, so each caller adds `|| exit 1`.
+# Every scan is counted (pick, picks, scan_count in leak-guard-scan.sh beside this file): a grep
+# killed mid-scan exits 0 or 1 like an answer, and only a count that agrees proves one. pick runs in
+# this shell; in a $(…) a refusal ends only that subshell, so each such caller adds `|| exit 1`.
 scan_module="$(dirname "$0")/leak-guard-scan.sh"
 [ -f "$scan_module" ] || { echo "x leak-guard: $scan_module is missing, so nothing was checked." >&2; exit 1; }
 # shellcheck source-path=SCRIPTDIR source=leak-guard-scan.sh disable=SC1091
@@ -106,9 +106,10 @@ while read -r folder manifest; do
 		case "$new_mode" in 100644 | 100755) candidates="$candidates$new_blob"$'\t'"${path#"$folder"/}"$'\n' ;; esac
 	done
 	scan_all raw "$read_n"
-	matched="$(SCAN_PATTERNS="$listed" pick_in "${candidates%$'\n'}" -Fx)" || exit 1
+	SCAN_PATTERNS="$listed" pick matched "${candidates%$'\n'}" -Fx
 	total="$read_n" verified=0 read_n=0
-	scan_lines rows "$matched"
+	# shellcheck disable=SC2154 # pick sets matched and scan_n; no row is blank, so scan_n counts
+	scan_lines rows "$matched" "${candidates:+$scan_n}" # rows, but an empty text is tallied
 	for line in ${rows[@]+"${rows[@]}"}; do
 		read_n=$((read_n + 1))
 		case "$policy" in *$'\n'"$folder/${line#*$'\t'}"$'\n'*) continue ;; esac
@@ -158,11 +159,11 @@ staged_patch() {
 hunks() { awk '/^diff --git /{h=1} h&&/^@@/{h=0} !h' || exit 1; }
 patch="$(staged_patch 1)" || exit 1
 patch_lines="$(printf '%s\n' "$patch" | hunks)" || exit 1
-added="$(pick_in "$patch_lines" -E '^\+')" || exit 1
+pick added "$patch_lines" -E '^\+'
 # A file git calls binary adds no lines here: leak-guard-decode.sh, beside this one, reads it instead.
 # nonempty: scanned starts as (.).
 numstat="$(git diff --cached --numstat -- "${scanned[@]}")" || exit 1
-decoded_pem=''
+decoded_pem='' pem_lines="$patch_lines"
 case $'\n'"$numstat" in *$'\n-\t-\t'*)
 	decoder="$(dirname "$0")/leak-guard-decode.sh"
 	if [ ! -f "$decoder" ]; then
@@ -197,18 +198,19 @@ pem_body_pattern='^\+[A-Za-z0-9+/]{20,}={0,2}[[:space:]]*$'
 path_pattern='[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+/|/home/[a-z0-9._-]+/'
 
 # -e keeps the leading '-----BEGIN …' of the PEM patterns from being parsed as a grep option.
-secret_hits="$(pick_in "$added" -nEi -e "$secret_pattern")" || exit 1
-path_hits="$(pick_in "$added" -nE -e "$path_pattern")" || exit 1
+pick secret_hits "$added" -nEi -e "$secret_pattern"
+pick path_hits "$added" -nE -e "$path_pattern"
 
 # The PEM walk reads a diff with one line of context, not $added: a body pasted under a committed
 # header (the likeliest leak) pairs an addition with a context line. pem_scan TEXT prints one per key.
 pem_scan() {
 	local pem_diff pem_header_lines pem_line_no pem_pair pem_header_line pem_next_line scan_out=''
 	# Removed lines and "\ No newline" markers are not in the staged file, so the next line kept is
-	# the one after the header there (Roger, 887d656).
-	pem_diff="$(pick_in "$1" -vE '^(-|\\)')" || exit 1
-	# Only header lines and the line after each can decide the rule, so only those few are walked.
-	pem_header_lines="$(pick_in "$pem_diff" -nEi -e "^[+ ].*${pem_header_pattern}")" || exit 1
+	# the one after the header there (Roger, 887d656). Only a header line and the line after it can
+	# decide the rule, and a header line starts + or space, so with none in the text there is no walk.
+	picks "$1" -Ei -e "^[+ ].*${pem_header_pattern}" || return 0
+	pick pem_diff "$1" -vE '^(-|\\)'
+	pick pem_header_lines "$pem_diff" -nEi -e "^[+ ].*${pem_header_pattern}"
 	scan_cut "$pem_header_lines" -d: -f1
 	for pem_line_no in $scan_out; do
 		pem_pair="$(printf '%s\n' "$pem_diff" | sed -n "${pem_line_no},$((pem_line_no + 1))p")" || exit 1
@@ -224,8 +226,7 @@ pem_scan() {
 		fi
 	done
 }
-pem_patch="$patch$decoded_pem"
-pem_lines="$(printf '%s\n' "$pem_patch" | hunks)" || exit 1
+[ -z "$decoded_pem" ] || pem_lines="$(printf '%s\n' "$patch$decoded_pem" | hunks)" || exit 1
 pem_hits="$(pem_scan "$pem_lines")" || exit 1
 
 # Tier 2 lives in leak-guard-private.sh beside this file, sourced so it reads $added and sets
@@ -257,7 +258,7 @@ count_class() {
 		scan_count "$text" .
 		return
 	fi
-	if [ -n "$dir" ]; then text="$(<"$dir/added")"; else text="$(git diff --cached --unified=0 --no-color --no-textconv -- "$file" | hunks)" && text="$(pick_in "$text" -E '^\+')"; fi || exit 1
+	if [ -n "$dir" ]; then text="$(<"$dir/added")"; else text="$(git diff --cached --unified=0 --no-color --no-textconv -- "$file" | hunks)" && pick text "$text" -E '^\+'; fi || exit 1
 	case "$class" in
 	secret) scan_count "$text" -Ei -e "$secret_pattern" ;;
 	path) scan_count "$text" -E -e "$path_pattern" ;;

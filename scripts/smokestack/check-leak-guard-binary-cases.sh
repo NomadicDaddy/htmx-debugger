@@ -10,8 +10,8 @@
 # smokestack; every repository that takes it holds a byte-identical copy.
 #
 # SC2154 is off for this file only, for the same reason as in check-leak-guard-cases.sh: the
-# variables it reads unassigned (aws_key, b64_run, guard, guard_repo, pem_header, synthetic, tmp,
-# win_path) are set by check-leak-guard.sh before it sources this file.
+# variables it reads unassigned (aws_key, b64_run, guard, guard_repo, pem_header, self_dir,
+# synthetic, tmp, win_path) are set by check-leak-guard.sh before it sources this file.
 # SC2016 is off too: the function bodies cases 34-38 hand the guard are single-quoted on purpose.
 # shellcheck shell=bash disable=SC2154,SC2016
 
@@ -59,14 +59,14 @@ passed_warning "$(run_guard_utf16 le 'mentions zzz-synthetic-app somewhere')" te
 # 25. Only additions count: a committed UTF-16 file already holding a home path takes a clean line.
 utf16_bytes le-bom "path=$win_path" >"$guard_repo/old.utf16"
 git -C "$guard_repo" add old.utf16
-git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q --no-verify -m 'committed utf16' -- old.utf16
+git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q -m 'committed utf16' -- old.utf16
 utf16_bytes le-bom "$(printf '%s\n%s' "path=$win_path" 'a clean added line')" >"$guard_repo/old.utf16"
 git -C "$guard_repo" add old.utf16
 code=0
 (cd "$guard_repo" && LEAK_GUARD_PATTERNS="$synthetic" bash "$guard") 2>"$tmp/stderr" || code=$?
 [ "$code" = 0 ] || fail 'a clean line added to a committed UTF-16 file was refused for what was there'
 git -C "$guard_repo" rm -q -f old.utf16
-git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q --no-verify -m 'drop utf16' -- old.utf16
+git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q -m 'drop utf16' -- old.utf16
 # 26. Any other binary file is read as UTF-16 in both byte orders, says so, and passes when neither
 # reading holds anything the tiers refuse.
 printf '\000\107\120\107\001\377\020' >"$guard_repo/blob.bin"
@@ -121,13 +121,34 @@ rm -f "$guard_repo/a.utf16" "$guard_repo/b.utf16"
 # 31. The same with the -diff attribute already committed, and the secret staged in a later commit.
 printf '%s\n' '*.txt -diff' >"$guard_repo/.gitattributes"
 git -C "$guard_repo" add .gitattributes
-git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q --no-verify -m 'mark txt -diff' -- .gitattributes
+git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q -m 'mark txt -diff' -- .gitattributes
 [ "$(run_guard "$synthetic" "key=$aws_key")" = 1 ] || fail 'a secret staged under a committed -diff attribute was not refused'
 grep -q 'staged.txt: 1 line(s), secret format' "$tmp/stderr" || fail 'a committed -diff refusal did not name the file and the class'
 git -C "$guard_repo" rm -q -f .gitattributes
-git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q --no-verify -m 'unmark txt' -- .gitattributes
+git -C "$guard_repo" -c user.email=t@test -c user.name=t commit -q -m 'unmark txt' -- .gitattributes
 printf '%s\n' 'plain harmless content' >"$guard_repo/staged.txt"
 git -C "$guard_repo" add staged.txt
+
+# 31a. The fixture commits above run hooks as any commit does, with no flag to skip them: git
+# dispatches them from make_repo's empty no-hooks folder, compared as a file because git and bash
+# spell the same folder differently on Windows, and that folder is still empty. No self-test script
+# asks git to skip hooks; the flag is spelt in two parts so this line does not match itself. A
+# folder or script it cannot read is a failure, never an empty folder or a script without the flag.
+: >"$tmp/stderr"
+hooks="$(git -C "$guard_repo" rev-parse --path-format=absolute --git-path hooks)"
+[ "$hooks" -ef "$tmp/no-hooks" ] ||
+	fail "the scratch guard repository dispatches hooks from $hooks, not the empty no-hooks folder"
+if ! listed="$(ls -A "$tmp/no-hooks")"; then
+	fail 'the no-hooks folder the scratch repositories dispatch from could not be read'
+elif [ -n "$listed" ]; then
+	fail 'the no-hooks folder the scratch repositories dispatch from is not empty'
+fi
+skip_flag='--no-''verify'
+[ -f "$self_dir/check-leak-guard-binary-cases.sh" ] || fail "the self-test scripts are not in $self_dir"
+code=0
+grep -l -e "$skip_flag" "$self_dir"/check-leak-guard*.sh >"$tmp/flagged" || code=$?
+if [ "$code" = 0 ]; then fail "a self-test script skips hooks with $skip_flag: $(tr '\n' ' ' <"$tmp/flagged")"
+elif [ "$code" != 1 ]; then fail "the self-test scripts could not be searched for $skip_flag (grep exit $code)"; fi
 
 # 32-33. A tool the binary reader needs that cannot run refuses rather than reading nothing. An
 # exported function stands in for the missing command, as reg.exe does above.

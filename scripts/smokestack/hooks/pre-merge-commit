@@ -1,0 +1,90 @@
+#!/bin/sh
+# pre-merge-commit: runs the leak guard on the tree a clean `git merge` is about to commit.
+#
+# A merge that git concludes on its own runs this hook and commit-msg, never pre-commit, so before
+# this hook the tree a merge commit records was scanned by nothing, though its lines can come from
+# a parent that arrived by rebase, cherry-pick or fetch (record leak-guard-runs-on-clean-merge-
+# commits, #107130). The index holds the merged tree here, so the guard reads what the merge brings
+# against HEAD, its first parent, as pre-commit reads a commit. Once the guard has finished, this
+# hook writes the same tree-bound verdict pre-commit writes, and commit-msg refuses the merge
+# without it. A conflicted merge concluded by `git commit` runs pre-commit instead, as any commit.
+#
+# Its limits: a fast-forward creates no merge commit, so this hook does not run on it (git may
+# still run post-merge, and the delivered post-merge runs no guard), and it is covered only however
+# its incoming commits were checked before, which may be not at all; cherry-pick, revert, squash,
+# fixup and a plain rebase run no guard; and `git merge --no-verify` skips this hook and
+# commit-msg, as git defines.
+#
+# smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
+# smokestack; every repository that takes it holds a byte-identical copy.
+
+# Bash by absolute path, its directory first, as the pre-commit hooks find it: on Windows a PATH
+# lookup can reach System32's WSL launcher, which fails every run (see pre-commit).
+if [ -z "${GITHOOK_BASH_RESOLVED:-}" ]; then
+	for hook_bash in /usr/bin/bash /bin/bash; do
+		if [ -x "$hook_bash" ]; then
+			GITHOOK_BASH_RESOLVED=1
+			PATH="${hook_bash%/*}:$PATH"
+			export GITHOOK_BASH_RESOLVED PATH
+			exec "$hook_bash" "$0" "$@"
+		fi
+	done
+	echo "x pre-merge-commit: no bash at /usr/bin/bash or /bin/bash, so the guards cannot run." >&2
+	exit 1
+fi
+unset GITHOOK_BASH_RESOLVED
+# Each changes how git reads the pathspecs here and in the guard, so they are cleared as
+# pre-commit clears them (Steward #80385).
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+
+# shellcheck disable=SC3040 # bash, after the re-exec above
+set -euo pipefail
+
+hooks_dir="$(dirname "$0")"
+
+# The verdict belongs to this merge only: one left by an earlier attempt goes first, and the one
+# written here goes again if this hook fails.
+guard_verdict="$(git rev-parse --git-path leak-guard-verdict)"
+rm -f "$guard_verdict"
+guard_marker=''
+on_exit() {
+	status=$?
+	[ -z "$guard_marker" ] || rm -f "$guard_marker"
+	[ "$status" = 0 ] || rm -f "$guard_verdict"
+	exit "$status"
+}
+trap on_exit EXIT
+
+echo "pre-merge-commit: leak-guard"
+guard_marker="$(mktemp)" || { echo "x pre-merge-commit: no temporary file for the leak guard's marker." >&2; exit 1; }
+# The merged tree, taken before the guard reads the index, so a change made mid-scan does not match.
+guard_tree="$(git write-tree)" || { echo "x pre-merge-commit: the merged tree could not be read for the leak guard." >&2; exit 1; }
+LEAK_GUARD_MARKER="$guard_marker" bash "$hooks_dir/leak-guard.sh"
+if [ "$(cat "$guard_marker")" != 'leak-guard: finished' ]; then
+	echo "x pre-merge-commit: the leak guard did not finish, so the merge was stopped." >&2
+	exit 1
+fi
+printf 'leak-guard: finished on %s\n' "$guard_tree" >"$guard_verdict" || { echo "x pre-merge-commit: the leak guard's verdict could not be written." >&2; exit 1; }
+
+# The repository's own pre-merge-commit, kept in .githooks, runs after ours by the rule the
+# pre-commit hooks use: a delivered copy carrying smokestack's ownership line is never run, and only
+# a file git tracks at 100755 runs; any other present file is named and skipped (record
+# remediation-20261218-own-hooks-judge-executable-by-index-mode).
+own_hook=".githooks/$(basename "$0")"
+own_entry=$(git ls-files --stage -- "$own_hook")
+own_mode=${own_entry%% *}
+if [ -f "$own_hook" ] && grep -q 'smokestack owns this file' "$own_hook"; then
+	:
+elif [ "$own_mode" = '100755' ] && [ -f "$own_hook" ]; then
+	echo "pre-merge-commit: $own_hook"
+	"$own_hook" "$@"
+elif [ -n "$own_entry" ] || [ -e "$own_hook" ] || [ -L "$own_hook" ]; then
+	echo "pre-merge-commit: $own_hook is not executable, so it was not run" >&2
+	if [ "$own_mode" = '100755' ]; then
+		echo "  git tracks it at 100755, but it is not a file on disk." >&2
+	else
+		echo "  git's index has it at ${own_mode:-no entry}; only a file tracked at 100755 runs." >&2
+	fi
+fi
+
+echo "pre-merge-commit: passed"

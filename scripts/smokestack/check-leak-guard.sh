@@ -248,6 +248,13 @@ printf '%s\n' 'vendor/up vendor/up.blobs' 'vendor/two vendor/up/two.blobs' >"$gu
 commit_paths "$third_list" vendor/up.blobs && git -C "$guard_repo" add vendor/up/two.blobs
 [ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a manifest inside a listed folder was skipped (case 61)'
 clear_vendor
+# 63. A folder whose staged entries hold no regular file, under a manifest with a blank line inside
+# it, matches nothing and passes: the blank line is no matched row (Morticia #110809).
+printf '%040d\t%s\n\n%040d\t%s\n' 0 a.txt 0 b.txt >"$guard_repo/vendor/up.blobs" && commit_paths vendor/up.blobs
+git -C "$guard_repo" update-index --add --cacheinfo "120000,$(printf x | git -C "$guard_repo" hash-object -w --stdin),vendor/up/link"
+passed_quietly "$(run_guard "$synthetic" 'plain harmless content')" || fail 'a blank manifest line refused a folder with no regular file (case 63)'
+grep -q '1 staged file(s) in vendor/up do not match vendor/up.blobs' "$tmp/stderr" || fail 'the unmatched link was not counted aloud (case 63)'
+clear_vendor
 # 62. A bad line is refused in the commit that stages it, not only once it reaches HEAD.
 printf '%s\n' 'vendor/* m' >>"$guard_repo/$third_list" && git -C "$guard_repo" add "$third_list"
 [ "$(run_guard "$synthetic" 'plain harmless content')" = 1 ] || fail 'a staged bad third-party line was accepted (case 62)'

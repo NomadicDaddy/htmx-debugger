@@ -104,7 +104,7 @@ self_name="$(own_name)" || self_name=''
 # two patterns. It clears tier 2 only; secret formats and home paths are never exempt, and each use
 # is announced.
 publishes="$({ git show :scripts/smokestack/leak-guard-publishes 2>/dev/null || true; } | tr -d '\r')" || exit 1
-publishes="$(pick_in "$publishes" -vE '^[[:space:]]*(#|$)')" || exit 1
+pick publishes "$publishes" -vE '^[[:space:]]*(#|$)'
 local_hits=''
 # A configured tier the guard cannot read is a guard that is off, and it used to say so in one stderr
 # line above 'passed'. A configured file that is missing or unreadable (an account the file's ACL
@@ -132,7 +132,7 @@ else
 	# Windows ACLs; then its active lines are a counted scan of what was read.
 	grep_status=0
 	active="$(<"$patterns_file")" || grep_status=2
-	[ "$grep_status" != 0 ] || active="$(pick_in "$active" -vE '^[[:space:]]*(#|$)')" || exit 1
+	[ "$grep_status" != 0 ] || pick active "$active" -vE '^[[:space:]]*(#|$)'
 	# Each way the tier turns off ends here. tier2_off returns when the commit may go on without it
 	# (a scaffolded project, or LEAK_GUARD_ALLOW_NO_PRIVATE=1), and then no pattern work runs at all:
 	# it used to fall through to the greps below with no pattern, which bash 3.2 (macOS) stops on as
@@ -182,7 +182,7 @@ else
 			added_text="${added_text%$'\n'x}"
 			# Counted: 2 is grep's own error (a bad pattern); any other is a scan that did not finish.
 			# nonempty: active is non-empty here, and each of its lines added its -e pair alongside.
-			[ -n "$off" ] || local_hits="$(SCAN_SOFT=1 pick_in "$added_text" -nEi "${pattern_args[@]}")" || grep_status=$?
+			[ -n "$off" ] || { SCAN_SOFT=1 pick local_hits "$added_text" -nEi "${pattern_args[@]}" && local_hits_n="$scan_n"; } || grep_status=$?
 			case "$grep_status" in 0) ;; 2) off='a private pattern is not a valid expression, so none could be applied' ;; *) exit 1 ;; esac
 			if [ -n "$off" ]; then
 				# shellcheck disable=SC2034 # local_hits is read by leak-guard.sh after this file returns
@@ -209,10 +209,11 @@ private_hits() {
 	local rows="$1" text rows_n matched status=0 scan_out='' scan_n=''
 	[ -n "$rows" ] || return 0
 	scan_cut "$rows" -f3- && text="$scan_out" rows_n="$scan_n"
-	matched="$(SCAN_SOFT=1 pick_in "$text" -nEi "${pattern_args[@]}")" || status=$? # nonempty: only from warn_private, after local_hits matched
+	# local_hits scanned this very text with these patterns (nothing decoded): take its proved lines.
+	if [[ "$text" == "$added_text" ]]; then matched="$local_hits" scan_n="$local_hits_n"
+	else SCAN_SOFT=1 pick matched "$text" -nEi "${pattern_args[@]}" || status=$?; fi # nonempty: only from warn_private, after local_hits matched
 	[ "$status" = 0 ] || { echo "x leak-guard: a private pattern could not be applied, so the staged content was not checked." >&2; exit 1; }
 	[ -n "$matched" ] || return 0
-	scan_tally "$matched" '' || scan_refuse 'its lines could not be counted'
 	# awk reads grep's matched lines ("<row>:…", never blank), one blank line, then the rows. At its
 	# end it fails unless it read every row (3) and printed each wanted row once (4).
 	printf '%s\n\n%s\n' "$matched" "$rows" | awk -F'\t' -v rows_expected="$rows_n" -v want_expected="$scan_n" 'part == 0 { if ($0 == "") { part = 1; next } sub(/:.*/, ""); if (!($0 in want)) wanted++; want[$0]; next }
@@ -262,7 +263,7 @@ warn_private() {
 			printf 'leak-guard warning: %s:%s: internal reference: make it generic, or confirm the use is appropriate\n' "$safe" "$1" >&2 || exit 1
 			total=$((total + 1))
 		}
-		scan_lines exp_rows "$local_hits"
+		scan_lines exp_rows "$local_hits" "$local_hits_n"
 		for _ in ${exp_rows[@]+"${exp_rows[@]}"}; do expected=$((expected + 1)); done; scan_all expected "$expected"
 		# Read once into two arrays. A hit no file claims is never warned on, so the check below refuses.
 		scan_lines hit_rows "$hits"

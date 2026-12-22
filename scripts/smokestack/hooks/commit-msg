@@ -11,9 +11,11 @@
 # Its limits, stated so nobody reads more into it: this hook, killed, reads as a pass in the same
 # way, so it narrows the window to this short step rather than closing it; the verdict covers the
 # leak guard only, so killing a later pre-commit step (the fast qc) still skips that step;
-# `git commit --no-verify` skips both hooks, as git defines; and a clean `git merge`, cherry-pick,
-# revert, squash, fixup and a plain rebase run no guard, before this hook and after it. A reword
-# in `rebase -i` runs pre-commit first, so it is bound like any commit.
+# `git commit --no-verify` skips both hooks, as git defines; and cherry-pick, revert, squash, fixup
+# and a plain rebase run no guard, before this hook and after it. A reword in `rebase -i` runs
+# pre-commit first, so it is bound like any commit. A clean `git merge` runs pre-merge-commit, which
+# writes the same verdict, so it is bound too. A fast-forward creates no merge commit and runs
+# neither hook; it is covered only however its incoming commits were checked before.
 #
 # smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
 # smokestack; every repository that takes it holds a byte-identical copy.
@@ -31,25 +33,11 @@ if [ -f "$verdict" ]; then
 fi
 rm -f "$verdict"
 
-# A clean merge made by `git merge` runs this hook without pre-commit, so no guard ran and no
-# verdict exists; it stays exactly as unguarded as before this hook. Only that case passes: a merge
-# in progress (MERGE_HEAD) and this hook handed git's own MERGE_MSG, matched by its resolved path,
-# not its name. The commit that concludes a conflicted merge hands COMMIT_EDITMSG and stays bound.
-in_git_merge() {
-	[ -e "$(git rev-parse --git-path MERGE_HEAD)" ] || return 1
-	[ -f "${1:-}" ] || return 1
-	given="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
-	merge_msg="$(cd "$(git rev-parse --absolute-git-dir)" && pwd -P)/MERGE_MSG"
-	[ "$given" = "$merge_msg" ]
-}
-
 tree="$(git write-tree)"
-if in_git_merge "${1:-}"; then
-	:
-elif [ "$found" != "leak-guard: finished on $tree" ]; then
+if [ "$found" != "leak-guard: finished on $tree" ]; then
 	echo "x commit-msg: the leak guard has no finished verdict for this commit's tree, so the commit was stopped." >&2
 	if [ -z "$found" ]; then
-		echo "  pre-commit did not finish its leak guard: it was stopped, or did not run." >&2
+		echo "  pre-commit (pre-merge-commit for a merge) did not finish its leak guard: it was stopped, or did not run." >&2
 	else
 		echo "  The verdict found does not name this tree: the index changed after the guard read it." >&2
 	fi
