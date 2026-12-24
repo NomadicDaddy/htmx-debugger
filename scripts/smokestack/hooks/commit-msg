@@ -48,7 +48,7 @@ fi
 # The repository's own commit-msg, kept in .githooks, runs after ours, as the pre-commit hooks run
 # theirs: a file there carrying smokestack's ownership line is a delivered copy (in smokestack
 # itself, this file), never the repository's own, and only a file git tracks at 100755 runs
-# (record remediation-20261218-own-hooks-judge-executable-by-index-mode).
+# (pre-commit-runs-a-repository-first-hook criteria 8 and 9).
 own_hook=".githooks/$(basename "$0")"
 own_entry=$(git ls-files --stage -- "$own_hook")
 own_mode=${own_entry%% *}

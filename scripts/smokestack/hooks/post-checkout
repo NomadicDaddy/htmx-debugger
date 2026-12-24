@@ -11,7 +11,7 @@
 # platform, since Git Bash's [ -x ] says yes to any file that starts with #!. It is present when
 # the index has it or the disk has anything at its path, a dangling link included. A present hook
 # that is not tracked at 100755, or is not a file on disk, is named and skipped, never silently
-# (record remediation-20261218-own-hooks-judge-executable-by-index-mode).
+# (pre-commit-runs-a-repository-first-hook criteria 8 and 9).
 #
 # smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
 # smokestack; every repository that takes it holds a byte-identical copy.

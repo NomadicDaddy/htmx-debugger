@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Counted scans for the leak guard, sourced by leak-guard.sh before anything else runs, and used by
-# leak-guard-private.sh and leak-guard-decode.sh beside it (leak-guard-killed-scan-fails-closed).
+# leak-guard-private.sh and leak-guard-decode.sh beside it
+# (leak-guard-private-tier-warns criterion 14).
 #
 # A scanner's exit status alone is not an answer. On Windows a process ended by taskkill exits 1, and
 # one ended by other tools can exit 0, so a grep killed mid-scan read as "no match" (or, for a
@@ -13,9 +14,9 @@
 # producer refuses before any grep runs, and an empty text only ever means nothing to scan.
 #
 # No text reaches a command as a here-string, since bash writes one whole before the reader starts,
-# and on Git Bash one of about 64 KiB never returned (leak-guard-large-diff-no-here-strings). A pipe's
-# printf must exit 0, so a cut-short feed refuses, and no reader stops early (scan_args). A loop
-# reads an array split in this shell (scan_lines), so nothing feeds it that could stop short.
+# and on Git Bash one of about 64 KiB never returned (leak-guard-private-tier-warns criterion 11). A
+# pipe's printf must exit 0, so a cut-short feed refuses, and no reader stops early (scan_args). A
+# loop reads an array split in this shell (scan_lines), so nothing feeds it that could stop short.
 #
 # Every pass reads its text with -a. Git has already called the text text; without -a, grep calls a
 # line of other bytes (Latin-1, say) binary and prints none of it, so that line was never scanned.

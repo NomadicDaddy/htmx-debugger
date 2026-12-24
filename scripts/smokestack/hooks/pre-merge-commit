@@ -36,6 +36,8 @@ unset GITHOOK_BASH_RESOLVED
 # Each changes how git reads the pathspecs here and in the guard, so they are cleared as
 # pre-commit clears them (Steward #80385).
 unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+# Made inside another commit's checks, this inherits that commit's index: no hook here may read it.
+unset SMOKESTACK_COMMIT_INDEX
 
 # shellcheck disable=SC3040 # bash, after the re-exec above
 set -euo pipefail
@@ -68,8 +70,8 @@ printf 'leak-guard: finished on %s\n' "$guard_tree" >"$guard_verdict" || { echo 
 
 # The repository's own pre-merge-commit, kept in .githooks, runs after ours by the rule the
 # pre-commit hooks use: a delivered copy carrying smokestack's ownership line is never run, and only
-# a file git tracks at 100755 runs; any other present file is named and skipped (record
-# remediation-20261218-own-hooks-judge-executable-by-index-mode).
+# a file git tracks at 100755 runs; any other present file is named and skipped
+# (pre-commit-runs-a-repository-first-hook criteria 8 and 9).
 own_hook=".githooks/$(basename "$0")"
 own_entry=$(git ls-files --stage -- "$own_hook")
 own_mode=${own_entry%% *}

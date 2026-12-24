@@ -44,6 +44,8 @@ unset GITHOOK_BASH_RESOLVED
 # here and in the guards: under GIT_LITERAL_PATHSPECS the ':(icase).aidd' check below matches
 # nothing, so staged .aidd went through, and check-ignore refuses outright (Steward #80385).
 unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+# Made inside another commit's checks, this inherits that commit's index: no hook here may read it.
+unset SMOKESTACK_COMMIT_INDEX
 
 # From here on this runs under the bash the block above re-executed into. Plain shellcheck reads the
 # #!/bin/sh line and lints the whole file as POSIX sh, so each bash-only line below says so.
@@ -136,7 +138,7 @@ printf 'leak-guard: finished on %s\n' "$guard_tree" >"$guard_verdict" || { echo 
 # hook, git's index decides whether it may run: only 100755 counts, on every platform. It is
 # present when the index has it or the disk has anything at its path, a dangling link included,
 # and a present hook not tracked at 100755, or not a file on disk, is named and skipped, never
-# silently (record remediation-20261218-own-hooks-judge-executable-by-index-mode).
+# silently (pre-commit-runs-a-repository-first-hook criteria 8 and 9).
 own_hook=".githooks/$(basename "$0")"
 # Under set -e, a failed index read stops this hook and so the commit: the safe direction.
 own_entry=$(git ls-files --stage -- "$own_hook")

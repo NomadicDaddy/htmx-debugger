@@ -56,8 +56,8 @@ printf '%s\n' "$refs" | bash "$hooks_dir/screenshot-guard.sh"
 # (in smokestack itself, this file), never the repository's own, and is not run. git's index
 # decides whether it may run: only 100755 counts, on every platform. It is present when the index
 # has it or the disk has anything at its path, a dangling link included, and a present hook not
-# tracked at 100755, or not a file on disk, is named and skipped, never silently (record
-# remediation-20261218-own-hooks-judge-executable-by-index-mode).
+# tracked at 100755, or not a file on disk, is named and skipped, never silently
+# (pre-commit-runs-a-repository-first-hook criteria 8 and 9).
 own_hook=".githooks/$(basename "$0")"
 # Under set -e, a failed index read stops this hook and so the push: the safe direction.
 own_entry=$(git ls-files --stage -- "$own_hook")

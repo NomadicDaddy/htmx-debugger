@@ -19,8 +19,8 @@
 # counts, on every platform. One difference, for cost: this hook runs on every phase of every
 # ref update, and reading the index costs about as much as the update itself on Windows, so the
 # index is read only when the disk has something at the path, a dangling link included. A hook
-# git tracks but that is missing from disk is therefore left silent here, on purpose (record
-# remediation-20261218-own-hooks-judge-executable-by-index-mode).
+# git tracks but that is missing from disk is therefore left silent here, on purpose
+# (reference-transaction-chaining-stub criterion 8).
 #
 # smokestack owns this file and delivers it with `bun run shared-core:write`. Change it in
 # smokestack; every repository that takes it holds a byte-identical copy.
