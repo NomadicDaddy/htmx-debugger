@@ -73,6 +73,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   where smokestack delivers them, and `core.hooksPath` points at `scripts/smokestack/hooks`. The old
   copies in `.githooks/` and `scripts/` are gone. Nothing in the extension itself changes.
 
+### Known issues
+
+- The extension writes what it captures to its own consoles as well, in the background script and in
+  the panel, passwords and authorization headers included. **Clear Events** doesn't clear those
+  copies. They stay in your browser and are sent nowhere, but keep it in mind before you share a
+  console log.
+- The Firefox add-on can be installed from Firefox 112 on, but its styles are made for Firefox 128
+  and later. In older versions colors can be missing. It was checked in Firefox 162.
+- The automated code audits last ran on 2026-11-13 and were not repeated for this version. Every
+  change since then was reviewed.
+
 ## [1.3.0] - 2026-11-13
 
 ### Added
