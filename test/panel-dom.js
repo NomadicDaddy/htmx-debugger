@@ -91,6 +91,8 @@ export class FakeElement {
 export function loadRenderedPanel() {
 	const timers = [];
 	let timerIds = 0;
+	// The inspected page: a test changes its origin and calls navigated, as a reload does.
+	const page = { origin: 1000, navigated: null };
 	const document = { activeElement: null, addEventListener() {} };
 	const root = new FakeElement(document, 'body');
 	const byId = {};
@@ -118,8 +120,8 @@ export function loadRenderedPanel() {
 	const context = createContext({
 		chrome: {
 			devtools: {
-				inspectedWindow: { tabId: 1, eval: () => {} },
-				network: { onNavigated: { addListener() {} } },
+				inspectedWindow: { tabId: 1, eval: (expression, callback) => callback(page.origin) },
+				network: { onNavigated: { addListener: (listener) => (page.navigated = listener) } },
 			},
 			runtime: { connect: () => ({ onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, postMessage() {} }) },
 		},
@@ -141,5 +143,5 @@ export function loadRenderedPanel() {
 	// The announcer's lines, oldest first, and its newest.
 	const announced = () => byId['panel-announcer'].children.map((line) => line.textContent);
 	const spoken = () => announced().at(-1);
-	return { context, document, byId, timers, announced, spoken };
+	return { context, document, byId, page, timers, announced, spoken };
 }
