@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The Firefox add-on declares that it collects no data. Firefox 140 and later can show that; older
+  versions run the add-on as before.
+
 ### Security
 
 - The extension no longer writes what it captures to its own consoles. Passwords, authorization headers
