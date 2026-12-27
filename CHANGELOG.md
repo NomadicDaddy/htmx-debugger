@@ -39,6 +39,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Known issues
 
+These three also affect 1.3.1. Fixes are planned for the next version.
+
+- When a new event arrives, the list is drawn again: text you had selected is no longer selected, and
+  an error message shown there disappears.
+- A search or filter without a match shows an empty list and doesn't say why.
+- In a narrow panel the connection status can be hidden behind **Clear Events**.
+
+Also good to know:
+
 - The Firefox add-on can be installed from Firefox 112 on, but its styles are made for Firefox 128
   and later. In older versions colors can be missing. It was checked in Firefox 162.
 - The automated code audits last ran on 2026-11-13 and were not repeated for this version. Every
