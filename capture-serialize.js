@@ -51,13 +51,13 @@
 		// what may still be copied, and once it is used up every further value is the LEFT_OUT marker.
 		// Counting afterward would mean building the whole copy first.
 		sanitizeDetail: function (input, walk = { depth: 0, left: this.MAX_DETAIL_CHARS, seen: new WeakSet() }) {
-			if (input === null || input === undefined) return null;
 			const inputType = typeof input;
 			if (inputType === 'function') return undefined;
 			if (walk.left <= 0) return this.LEFT_OUT;
+			if (input === null || input === undefined) return this.counted(null, walk);
 			if (inputType === 'number' || inputType === 'boolean') return this.counted(input, walk);
 			if (inputType === 'string') return this.counted(this.cutText(input), walk);
-			if (input instanceof Date) return input.toISOString();
+			if (input instanceof Date) return this.counted(input.toISOString(), walk);
 			if (inputType === 'bigint' || inputType === 'symbol') return this.counted(this.cutText(input.toString()), walk);
 			const described = this.describeObject(input);
 			if (described !== undefined) return this.counted(described, walk);
@@ -65,8 +65,10 @@
 			return this.counted(this.cutText(String(input.toString ? input.toString() : Object.prototype.toString.call(input))), walk);
 		},
 
+		// Each value weighs what it takes as JSON, and one more for the comma or colon beside it: a list
+		// of very many small values is mostly commas.
 		counted: function (value, walk) {
-			walk.left -= JSON.stringify(value).length;
+			walk.left -= JSON.stringify(value).length + 1;
 			return value;
 		},
 
@@ -129,9 +131,11 @@
 		// path — otherwise two sibling references to the same element (htmx routinely
 		// puts the same node on `elt` and `target`) report the second one as circular.
 		sanitizeContainer: function (input, walk) {
-			if (walk.seen.has(input)) return '[Circular]';
-			if (walk.depth >= this.MAX_DETAIL_DEPTH) return this.LEFT_OUT;
+			if (walk.seen.has(input)) return this.counted('[Circular]', walk);
+			if (walk.depth >= this.MAX_DETAIL_DEPTH) return this.counted(this.LEFT_OUT, walk);
 			walk.seen.add(input);
+			// Its two brackets and the comma beside it.
+			walk.left -= 3;
 			walk.depth++;
 			try {
 				return Array.isArray(input) ? this.sanitizeArray(input, walk) : this.sanitizeObject(input, walk);
@@ -164,10 +168,9 @@
 			const output = {};
 			for (const key of Object.keys(input)) {
 				const spent = walk.left <= 0;
-				const name = this.cutText(key);
+				const name = this.counted(this.cutText(key), walk);
 				const value = this.sanitizeDetail(input[key], walk);
 				if (value !== undefined) output[name] = value;
-				walk.left -= name.length;
 				if (spent) break;
 			}
 			return output;

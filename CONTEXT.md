@@ -41,9 +41,9 @@ read through `Element.prototype` so a form control named `id` or `attributes` ca
 A non-element target (document, window) gives empty fields.
 
 **Size limit**
-: One captured event weighs at most 256 KiB as JSON, on every path. Before that, single parts are cut
-where they are copied: a text at 64 KiB, one element's attributes at 32 KiB together, a detail at
-128 KiB in all and 20 levels deep. What is missing shows as "… (N more characters)" or "[Left out: too
+: One captured event has at most 262,144 characters as JSON (256 × 1,024), on every path. Before that,
+single parts are cut where they are copied: a text at 65,536 characters, one element's attributes at
+32,768 together, a detail at 131,072 in all and 20 levels deep. What is missing shows as "… (N more characters)" or "[Left out: too
 large]". An event that is still too large keeps its type, times and element, and `captureTruncated`.
 
 **Pending events**

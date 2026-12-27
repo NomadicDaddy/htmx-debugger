@@ -20,6 +20,7 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
 - The markup of each event's element, and for a swap the target's markup before and after it
 - Events fired before the DevTools panel opens are kept (up to 250 per tab) and shown when it opens
 - The panel keeps the newest 1,000 events and says how many older ones it dropped
+- Very long texts, such as a large response, are cut with a note of how much is missing
 - Search to filter events by their content
 - A clear button that asks for a second press before it discards the captured events
 - Usable from the keyboard, with states and diagnostics announced to screen readers

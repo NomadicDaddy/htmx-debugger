@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createContext, runInContext } from 'node:vm';
 import { CAPTURE_SCRIPTS, CONTENT_SCRIPTS, PAGE_WORLD_SCRIPTS, runBackground, runScripts } from './runtime-scripts.js';
 
-// One captured event weighs at most 256 KiB as JSON on every path: read by the content script itself,
+// One captured event has at most 262,144 characters as JSON on every path: read by the content script itself,
 // through Firefox's X-ray view, or relayed from the page's world. Too much of a detail is cut where it
 // is copied, so the rest of the event stays readable.
 const LIMIT = 256 * 1024;
@@ -86,6 +86,19 @@ test('a detail with too much in it is cut off, without walking what is left', ()
 	const wide = Object.fromEntries(Array.from({ length: 50_000 }, (_, n) => [`key-${n}`, 'value']));
 	expect(weight(core.sanitizeDetail(wide))).toBeLessThan(LIMIT);
 	expect(Object.values(core.sanitizeDetail(wide)).at(-1)).toBe(core.LEFT_OUT);
+});
+
+test('very many small values count as much as a few large ones', () => {
+	const core = loadCore();
+	const shared = {};
+	for (const value of [7, null, true, '', new Date(0), {}, [], { a: 1 }]) {
+		const copy = core.sanitizeDetail(Array.from({ length: 200_000 }, () => value));
+		expect(copy.at(-1)).toBe(core.LEFT_OUT);
+		expect(weight(copy)).toBeLessThan(core.MAX_DETAIL_CHARS + 100);
+	}
+	shared.self = shared;
+	expect(weight(core.sanitizeDetail(Array.from({ length: 200_000 }, () => shared)))).toBeLessThan(core.MAX_DETAIL_CHARS + 100);
+	expect(core.sanitizeDetail(Array.from({ length: 10_000 }, () => 7))).toHaveLength(10_000);
 });
 
 test('a detail nested too deeply ends in the marker', () => {
