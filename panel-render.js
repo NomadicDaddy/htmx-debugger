@@ -230,7 +230,7 @@ globalThis.__htmxDebuggerPanelRender = (() => {
 
 	function messageLine(message, className) {
 		const messageElement = document.createElement('p');
-		messageElement.className = `${className} py-1`;
+		messageElement.className = `${className} px-4 py-1`;
 		messageElement.textContent = message;
 		return messageElement;
 	}
