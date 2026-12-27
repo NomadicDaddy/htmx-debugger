@@ -1,4 +1,4 @@
-# htmx-debugger v1.3.1 - 2026-12-26
+# htmx-debugger v1.4.0 - 2026-12-26
 
 ## Overview
 
@@ -191,6 +191,9 @@ By using htmx-debugger, users can be assured that their privacy is respected and
 
 ## Version History
 
+- v1.4.0 (2026-12-26): Captured passwords and headers no longer reach the extension's consoles, the
+  panel keeps the newest 1,000 events, very large events stay readable, and an htmx 2 request that
+  failed shows status 0
 - v1.3.1 (2026-12-26): The whole event list can be scrolled again, Firefox shows the status of htmx 2
   requests, and events held for a closed tab or an earlier page are discarded
 - v1.3.0 (2026-11-13): Request details, element markup with a swap's before and after, and request

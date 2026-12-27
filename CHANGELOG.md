@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-26
 
 ### Added
 
@@ -17,10 +17,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The panel keeps the newest 1,000 events. On a page that stayed open, its list and its memory used to
   grow without end. When older events are dropped, a line above the list says how many.
   A request that takes longer than 10 minutes shows no duration.
-- A very large event stays readable. Texts over 65,536 characters, such as a long response, are cut with a
-  note of how much is missing, and a very long list ends in "[Left out: too large]". In the rare case that an event is still
-  too large, the panel shows only its type, time and element. Before, Chrome left out all of a large
-  event's details, and Firefox had no limit at all.
+- A very large event stays readable. Texts over 65,536 characters, such as a long response, are cut
+  with a note of how much is missing, and a very long list ends in "[Left out: too large]". In the
+  rare case that an event is still too large, the panel shows only its type, time and element.
+  Before, Chrome left out all of a large event's details, and Firefox had no limit at all.
 
 ### Security
 
@@ -32,10 +32,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- With htmx 2, a request that failed or was aborted shows **Status: 0** in its Request section. It used to show no
-  status there and "N/A" in the full event data.
+- With htmx 2, a request that failed or was aborted shows **Status: 0** in its Request section. It
+  used to show no status there and "N/A" in the full event data.
 - After a reload, an entry of the new page no longer opens by itself because the entry in its place on
   the old page was open.
+
+### Known issues
+
+- The Firefox add-on can be installed from Firefox 112 on, but its styles are made for Firefox 128
+  and later. In older versions colors can be missing. It was checked in Firefox 162.
+- The automated code audits last ran on 2026-11-13 and were not repeated for this version. Every
+  change since then was reviewed.
 
 ## [1.3.1] - 2026-12-26
 
