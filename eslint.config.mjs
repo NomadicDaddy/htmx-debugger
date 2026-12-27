@@ -1,6 +1,8 @@
 import pluginJs from '@eslint/js';
 
 export default [
+	// The build's own copies of the scripts below.
+	{ ignores: ['dist/'] },
 	{
 		languageOptions: {
 			globals: {
