@@ -162,9 +162,11 @@
 			try {
 				// An XMLHttpRequest has no url or method property, so those always read N/A. The
 				// request's path and verb live in htmx's requestConfig and pathInfo instead.
+				// Status 0 with an empty text is what a request that failed or was aborted reports, so
+				// both are kept as they are; N/A stands only for a value that is missing.
 				return {
-					status: xhr.status || 'N/A',
-					statusText: xhr.statusText || 'N/A',
+					status: xhr.status ?? 'N/A',
+					statusText: xhr.statusText ?? 'N/A',
 				};
 			} catch (error) {
 				console.error('Error getting XHR info:', error);

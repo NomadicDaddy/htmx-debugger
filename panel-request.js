@@ -32,6 +32,10 @@ function timeRequest(entry, event) {
 // (verb, path) and pathInfo, the XHR's status and the parsed response headers; htmx 4's
 // ctx.request (method, action) and ctx.response (status, headers). xhr.url and xhr.method, which
 // the panel once relied on, do not exist on an XMLHttpRequest. Null when the event names no request.
+// An XHR reads status 0 until its response arrives, and again when it failed or was aborted. So a 0
+// says something only on an event that follows the request's end; before that it is no status yet.
+const NO_RESPONSE_TYPES = [...REQUEST_END_TYPES, 'htmx:sendAbort', 'htmx:sendError', 'htmx:timeout', 'htmx:xhr:abort', 'htmx:xhr:loadend'];
+
 function requestSummary(event) {
 	const detail = event.detail && typeof event.detail === 'object' ? event.detail : {};
 	const config = detail.requestConfig && typeof detail.requestConfig === 'object' ? detail.requestConfig : {};
@@ -40,10 +44,11 @@ function requestSummary(event) {
 	const request = ctx.request && typeof ctx.request === 'object' ? ctx.request : {};
 	const response = ctx.response && typeof ctx.response === 'object' ? ctx.response : {};
 	const text = (value) => (typeof value === 'string' && value !== '' ? value : null);
-	const number = (value) => (typeof value === 'number' && value > 0 ? value : null);
+	const ended = NO_RESPONSE_TYPES.includes(event.type);
+	const statusOf = (source) => (Number.isFinite(source?.status) && (source.status > 0 || ended) ? source.status : null);
 	const verb = text(config.verb) || text(request.method);
 	const path = text(config.path) || text(pathInfo.finalRequestPath) || text(pathInfo.requestPath) || text(request.action);
-	const status = number(detail.xhr && detail.xhr.status) || number(response.status) || number(event.xhr && event.xhr.status);
+	const status = statusOf(detail.xhr) ?? statusOf(response) ?? statusOf(event.xhr);
 	const headerSource = event.responseHeaders || response.headers;
 	const headers = headerSource && typeof headerSource === 'object' && Object.keys(headerSource).length > 0 ? headerSource : null;
 	if (!verb && !path && status === null && !headers) return null;

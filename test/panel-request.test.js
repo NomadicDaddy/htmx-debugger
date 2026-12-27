@@ -98,6 +98,32 @@ test('no N/A from xhr.url or xhr.method, and no request section for a non-reques
 
 // Roger #45711: a GET and a POST afterRequest on the same target (#out) must stay separate entries,
 // each with its own Request section matching its own Full Event Data.
+test('status 0 is shown once the request has ended without a response, and never before', () => {
+	const { context } = loadPanel();
+	const withStatus = (type, status) => context.requestSummary({ type, detail: { requestConfig: { verb: 'get', path: '/a' }, xhr: { status, statusText: '' } } }).status;
+	for (const type of ['htmx:afterRequest', 'htmx:sendError', 'htmx:sendAbort', 'htmx:timeout']) expect(withStatus(type, 0)).toBe(0);
+	// htmx 2 hands out the XHR before it is sent, and that one reads 0 as well.
+	for (const type of ['htmx:configRequest', 'htmx:beforeRequest', 'htmx:beforeSend']) expect(withStatus(type, 0)).toBeNull();
+	expect(withStatus('htmx:afterRequest', 200)).toBe(200);
+	expect(withStatus('htmx:afterRequest', 'N/A')).toBeNull();
+	expect(context.requestSummary({ type: 'htmx:xhr:abort', detail: {}, xhr: { status: 0 } }).status).toBe(0);
+});
+
+test('an aborted request shows Status: 0 in the Request section and in the Full Event Data', () => {
+	const { context, byId } = loadRenderedPanel();
+	context.handlePanelMessage({
+		type: 'HTMX_EVENT_FOR_PANEL',
+		data: {
+			type: 'htmx:sendAbort',
+			target: { tagName: 'BUTTON', id: 'go', attributes: [] },
+			detail: { requestConfig: { verb: 'get', path: '/slow' }, xhr: { status: 0, statusText: '' } },
+		},
+	});
+	const list = byId['debug-info'];
+	expect(list.querySelector('.request-info').textContent).toContain('Status: 0');
+	expect(list.querySelector('.full-data-content').textContent).toContain('"status": 0');
+});
+
 test('different requests on one target keep separate, consistent entries', () => {
 	const { context } = loadPanel();
 	runInContext('updateDebugInfo = () => {};', context);
@@ -131,7 +157,7 @@ test('different requests on one target keep separate, consistent entries', () =>
 // and an inherited name can never stand in for an event group.
 const reservedIdTarget = (id) => ({ tagName: 'DIV', id, className: '', attributes: [] });
 const reservedIdEvent = (id, at) => ({ type: 'htmx:load', timestamp: at, target: reservedIdTarget(id), detail: { elt: {} } });
-const reservedIds = ['constructor', '__proto__', 'toString', 'out'];
+const reservedIds = ['constructor', '__proto__', 'toString', 'out', 'hasOwnProperty'];
 
 test('an element id that names an inherited property groups and folds like any other id', () => {
 	const { context } = loadPanel();

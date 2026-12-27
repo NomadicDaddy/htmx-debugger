@@ -14,6 +14,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the panel, where **Clear Events** did not remove them. Those lines now name only the kind of message
   and the tab. The panel still shows every event in full.
 
+### Fixed
+
+- A request that failed or was aborted shows **Status: 0** in its Request section. It used to show no
+  status there and "N/A" in the full event data.
+
 ## [1.3.1] - 2026-12-26
 
 ### Fixed

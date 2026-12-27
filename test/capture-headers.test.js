@@ -77,6 +77,13 @@ test("the page's XMLHttpRequest keeps its status although it is no instance of t
 	expect(core.sanitizeDetail({ xhr: new PageRequest() })).toEqual({ xhr: { status: 200, statusText: 'OK' } });
 });
 
+test('a request that failed or was aborted keeps its status 0 and its empty text; N/A marks a missing value', () => {
+	const core = loadCore();
+	expect(core.getXhrInfo({ status: 0, statusText: '' })).toEqual({ status: 0, statusText: '' });
+	expect(core.getXhrInfo({ status: 200, statusText: 'OK' })).toEqual({ status: 200, statusText: 'OK' });
+	expect(core.getXhrInfo({})).toEqual({ status: 'N/A', statusText: 'N/A' });
+});
+
 test('real Headers are unchanged', () => {
 	const core = loadCore();
 	expect(core.sanitizeDetail(new globalThis.Headers({ 'x-probe': 'yes' }))).toEqual({ 'x-probe': 'yes' });
