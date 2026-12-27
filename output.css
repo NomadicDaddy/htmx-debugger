@@ -416,10 +416,6 @@
 		background-color: var(--color-blue-700);
 		color: var(--color-white);
 	}
-	#debug-info {
-		max-height: calc(100vh - 250px);
-		overflow-y: auto;
-	}
 	@media (max-width: 640px) {
 		#controls {
 			flex-direction: column;

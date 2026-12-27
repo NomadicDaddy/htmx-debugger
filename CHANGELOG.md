@@ -9,6 +9,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The event list no longer cuts off what doesn't fit. It was limited to the panel's height minus 250
+  pixels and could not be scrolled, so events and details below that edge, such as a request's
+  duration, were out of reach, and in a low panel the list showed nothing at all. The whole panel now
+  scrolls as one page. This affected Chrome and Firefox since 1.1.1.
 - Elements whose `id` is `constructor`, `__proto__` or `toString` now group and fold in the panel
   like any other id. The panel kept its event groups in a plain object, so such a valid element id
   collided with the object's inherited properties: `__proto__` mutated the store instead of holding
