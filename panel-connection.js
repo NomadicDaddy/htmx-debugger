@@ -113,37 +113,34 @@ function markConnectionLive() {
 	updateConnectionStatus(true);
 }
 
+// Only a message's type goes to the console. Its data can hold what the page sent, passwords and
+// tokens included, and the console keeps it after Clear Events.
 function handlePanelMessage(message) {
-	console.log('Panel received message:', message);
+	console.log(`Panel received ${message.type} message`);
 	markConnectionLive();
 	if (message.type === 'HEARTBEAT') {
 		// Nothing more: markConnectionLive is all a heartbeat does.
 	} else if (message.type === 'HTMX_EVENT_FOR_PANEL') {
-		console.log('Received htmx event:', message.data);
 		if (message.data) {
 			handleHtmxEvent(message.data);
 		} else {
-			console.warn('Received htmx event message without data:', message);
+			console.warn('Received htmx event message without data');
 		}
 	} else if (message.type === 'TEST') {
-		console.log('Received test message:', message.data);
 		addDebugMessage(`Test message received: ${message.data}`, 'text-blue-700');
 		updateConnectionStatus(true);
 	} else if (message.type === 'TEST_CONFIRMATION') {
-		console.log('Received test confirmation:', message.data);
 		addDebugMessage(`Test confirmation: ${message.data}`, 'text-green-700');
 		updateConnectionStatus(true);
 	} else if (message.type === 'ERROR') {
-		console.error('Received error message:', message.error);
 		// Content-script errors are labeled by source; a missing source means the error came
 		// from the background script itself.
 		const source = message.source === 'content-script' ? ' [content script]' : ' [background]';
 		addDebugMessage(`Error${source}: ${message.error}`, 'text-red-700');
 	} else if (message.type === 'CONNECTION_TEST') {
-		console.log('Received CONNECTION_TEST message');
 		// No need to update UI for CONNECTION_TEST
 	} else {
-		console.warn('Received unknown message type:', message);
+		console.warn(`Unknown message type ${message.type}`);
 	}
 }
 

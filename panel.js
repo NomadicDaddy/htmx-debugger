@@ -223,15 +223,13 @@ const SUPPRESS_EMPTY_EVENTS = true; // Set to false to allow all events
 
 function handleHtmxEvent(event) {
 	if (SUPPRESS_EMPTY_EVENTS && !event.target && (!event.detail || Object.keys(event.detail).length === 0)) {
-		console.log('Suppressed empty event:', event);
+		console.log(`Suppressed empty ${event.type} event`);
 		return;
 	}
 
-	console.log('Handling htmx event:', event);
-
 	// Check if event is a valid object
 	if (typeof event !== 'object' || event === null) {
-		console.warn('Received invalid event:', event);
+		console.warn(`Received an event that is no object: ${typeof event}`);
 		return;
 	}
 

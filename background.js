@@ -98,13 +98,12 @@ function queueMessage(message, sender, sendResponse) {
 }
 
 function handleMessage(request, sender, sendResponse) {
-	logWithTimestamp('Processing message:', request);
+	logWithTimestamp(`Processing ${request.type} message`);
 
 	if (sender.tab) {
 		const tabId = sender.tab.id;
 		if (request.type === 'HTMX_EVENT') {
 			if (tabId in connections) {
-				logWithTimestamp(`Forwarding htmx event to panel for tab ${tabId}:`, request);
 				forwardEventToPanel(tabId, request);
 			} else {
 				queuePendingEvent(tabId, request);
@@ -112,14 +111,12 @@ function handleMessage(request, sender, sendResponse) {
 		} else if (request.type === 'CONNECTION_TEST') {
 			logWithTimestamp(`Received CONNECTION_TEST from tab ${tabId}`);
 		} else if (tabId in connections) {
-			logWithTimestamp(`Forwarding message to panel for tab ${tabId}:`, request);
 			connections[tabId].postMessage(request);
-			logWithTimestamp(`Message sent to panel for tab ${tabId}`);
+			logWithTimestamp(`${request.type} message sent to panel for tab ${tabId}`);
 		} else {
-			logWithTimestamp('Tab not found in connection list:', tabId);
+			logWithTimestamp(`No panel is connected for tab ${tabId}`);
 		}
 	} else if (request.type === 'TEST') {
-		logWithTimestamp('Received test message:', request);
 		Object.values(connections).forEach((port) => {
 			port.postMessage(request);
 			logWithTimestamp('Test message sent to panel');

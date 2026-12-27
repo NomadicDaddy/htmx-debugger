@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- The extension no longer writes what it captures to its own consoles. Passwords, authorization headers
+  and tokens from a page's requests used to be copied into the console of the background script and of
+  the panel, where **Clear Events** did not remove them. Those lines now name only the kind of message
+  and the tab. The panel still shows every event in full.
+
 ## [1.3.1] - 2026-12-26
 
 ### Fixed
