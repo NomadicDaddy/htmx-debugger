@@ -22,14 +22,12 @@
 	if (!core) return;
 
 	const RELAY_EVENT = 'htmx-debugger:page-detail';
-	// A relay larger than this is replaced by a marker rather than cloned into the other world.
-	const MAX_RELAY_CHARS = 256 * 1024;
-
 	const relay = (event) => {
 		let payload;
 		try {
 			payload = core.eventPayload(event.detail, event.type);
-			if (JSON.stringify(payload).length > MAX_RELAY_CHARS) {
+			// A larger relay is replaced by a marker rather than cloned into the other world.
+			if (JSON.stringify(payload).length > core.MAX_CAPTURE_CHARS) {
 				payload = { detail: { relayTruncated: true } };
 			}
 		} catch {

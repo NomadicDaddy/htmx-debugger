@@ -3,6 +3,13 @@ import { logWithTimestamp } from './background-log.js';
 // Per-tab state: each tab's panel port and heartbeat, and the events held for a tab whose panel is
 // not open yet. background.js routes messages through it and clears a tab's share when it closes.
 const MAX_PENDING_EVENTS_PER_TAB = 250;
+// The content script sends no event larger than capture-core.js's MAX_CAPTURE_CHARS, the same number.
+// Checked again here, because this script holds the events of every tab.
+const MAX_EVENT_CHARS = 256 * 1024;
+
+export function isOversizedEvent(request) {
+	return request?.type === 'HTMX_EVENT' && (JSON.stringify(request.data) ?? '').length > MAX_EVENT_CHARS;
+}
 
 export const connections = {};
 export const heartbeatIntervals = {};

@@ -22,8 +22,26 @@
 	const elementTagName = elementAccessor('tagName');
 	const elementOuterHTML = elementAccessor('outerHTML');
 	const MAX_MARKUP_CHARS = 4000;
+	// One text value, and all the attributes of one element together.
+	const MAX_TEXT_CHARS = 64 * 1024;
+	const MAX_ATTRIBUTES_CHARS = 32 * 1024;
 
 	const core = {
+		// The most one captured event may weigh as JSON, whichever way it was read: the relay from the
+		// page's world, the content script's own reading and Firefox's X-ray view all keep to it.
+		MAX_CAPTURE_CHARS: 256 * 1024,
+		// What a captured detail may hold in all, with room left for the element, the headers and JSON's
+		// own characters, and how deep it may go. sanitizeDetail stops there and leaves this marker.
+		MAX_DETAIL_CHARS: 128 * 1024,
+		MAX_DETAIL_DEPTH: 20,
+		LEFT_OUT: '[Left out: too large]',
+
+		// A text cut at its limit, with a note of how much was left out.
+		cutText: function (text, limit = MAX_TEXT_CHARS) {
+			if (text.length <= limit) return text;
+			return `${text.slice(0, limit)}\n… (${text.length - limit} more characters)`;
+		},
+
 		htmxEvents: [
 			'htmx:abort',
 			'htmx:after:cleanup',
@@ -111,8 +129,23 @@
 		elementMarkup: function (element) {
 			const markup = elementOuterHTML.call(element);
 			if (typeof markup !== 'string') return undefined;
-			if (markup.length <= MAX_MARKUP_CHARS) return markup;
-			return `${markup.slice(0, MAX_MARKUP_CHARS)}\n… (${markup.length - MAX_MARKUP_CHARS} more characters)`;
+			return this.cutText(markup, MAX_MARKUP_CHARS);
+		},
+
+		// An element's attributes as plain name and value pairs, together no more than
+		// MAX_ATTRIBUTES_CHARS: the one that passes it is cut there, and a marker stands for the rest.
+		attributeList: function (element) {
+			const list = [];
+			let left = MAX_ATTRIBUTES_CHARS;
+			for (const { name, value } of Array.from(elementAttributes.call(element))) {
+				if (left <= 0) {
+					list.push({ name: '…', value: this.LEFT_OUT });
+					break;
+				}
+				list.push({ name: this.cutText(name, left), value: this.cutText(value, left) });
+				left -= name.length + value.length;
+			}
+			return list;
 		},
 
 		// withMarkup adds the element's bounded markup. Only the event's own element and the swap
@@ -129,10 +162,7 @@
 				// controls are named `id`, `attributes`, or `getAttribute` shadows those
 				// properties with the control itself, which then leaks a DOM node into the
 				// message and makes chrome.runtime.sendMessage fail to clone it.
-				const attributes = Array.from(elementAttributes.call(element)).map((attr) => ({
-					name: attr.name,
-					value: attr.value,
-				}));
+				const attributes = this.attributeList(element);
 
 				const hxAttributes = attributes.filter((attr) => attr.name.startsWith('hx-'));
 				const attributeValue = (name) => {

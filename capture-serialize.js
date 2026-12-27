@@ -33,13 +33,13 @@
 			try {
 				if (typeof input.forEach === 'function') {
 					input.forEach((value, name) => {
-						output[name] = value;
+						output[name] = this.cutText(value);
 					});
 					return output;
 				}
 				const entries = input.entries();
 				for (let step = entries.next(); !step.done; step = entries.next()) {
-					output[step.value[0]] = step.value[1];
+					output[step.value[0]] = this.cutText(step.value[1]);
 				}
 				return output;
 			} catch {
@@ -47,34 +47,51 @@
 			}
 		},
 
-		sanitizeDetail: function (input, seen = new WeakSet()) {
+		// The page decides how large a detail is, so the copy keeps account while it is made: `left` is
+		// what may still be copied, and once it is used up every further value is the LEFT_OUT marker.
+		// Counting afterward would mean building the whole copy first.
+		sanitizeDetail: function (input, walk = { depth: 0, left: this.MAX_DETAIL_CHARS, seen: new WeakSet() }) {
 			if (input === null || input === undefined) return null;
 			const inputType = typeof input;
-			if (inputType === 'string' || inputType === 'number' || inputType === 'boolean') return input;
-			if (input instanceof Date) return input.toISOString();
-			if (inputType === 'bigint' || inputType === 'symbol') return input.toString();
 			if (inputType === 'function') return undefined;
+			if (walk.left <= 0) return this.LEFT_OUT;
+			if (inputType === 'number' || inputType === 'boolean') return this.counted(input, walk);
+			if (inputType === 'string') return this.counted(this.cutText(input), walk);
+			if (input instanceof Date) return input.toISOString();
+			if (inputType === 'bigint' || inputType === 'symbol') return this.counted(this.cutText(input.toString()), walk);
+			const described = this.describeObject(input);
+			if (described !== undefined) return this.counted(described, walk);
+			if (Array.isArray(input) || this.isPlainObject(input)) return this.sanitizeContainer(input, walk);
+			return this.counted(this.cutText(String(input.toString ? input.toString() : Object.prototype.toString.call(input))), walk);
+		},
+
+		counted: function (value, walk) {
+			walk.left -= JSON.stringify(value).length;
+			return value;
+		},
+
+		// What is worth showing of an object with a known type, or undefined for any other. Asked before
+		// the plain-object check, which Firefox's X-ray view of such an object can pass.
+		describeObject: function (input) {
 			const tag = Object.prototype.toString.call(input);
 			if (tag === '[object Headers]') return this.headersObject(input);
-			if (tag === '[object Response]') return this.responseInfo(input, seen);
+			if (tag === '[object Response]') return this.responseInfo(input);
 			// By tag, not instanceof: Firefox's content script has an XMLHttpRequest of its own, so the
 			// page's one fails instanceof there and its status was lost.
 			if (tag === '[object XMLHttpRequest]') return this.getXhrInfo(input);
 			if (typeof Element !== 'undefined' && input instanceof Element) return this.getElementInfo(input);
 			if (typeof Event !== 'undefined' && input instanceof Event) return this.eventInfo(input);
 			if (input && input.constructor && input.constructor.name === 'ValidityState') return this.validityFlags(input);
-			if (Array.isArray(input)) return this.sanitizeArray(input, seen);
-			if (this.isPlainObject(input)) return this.sanitizeObject(input, seen);
-			return input.toString ? input.toString() : Object.prototype.toString.call(input);
+			return undefined;
 		},
 
 		// htmx owns the body stream; inspect metadata without reading it.
-		responseInfo: function (response, seen) {
+		responseInfo: function (response) {
 			return {
 				status: response.status,
 				statusText: response.statusText,
-				url: response.url,
-				headers: this.sanitizeDetail(response.headers, seen),
+				url: this.cutText(String(response.url)),
+				headers: response.headers ? this.headersObject(response.headers) : null,
 			};
 		},
 
@@ -111,16 +128,29 @@
 		// Only containers are tracked for cycles, and only while they are on the current
 		// path — otherwise two sibling references to the same element (htmx routinely
 		// puts the same node on `elt` and `target`) report the second one as circular.
-		sanitizeArray: function (input, seen) {
-			if (seen.has(input)) {
-				return '[Circular]';
-			}
-			seen.add(input);
+		sanitizeContainer: function (input, walk) {
+			if (walk.seen.has(input)) return '[Circular]';
+			if (walk.depth >= this.MAX_DETAIL_DEPTH) return this.LEFT_OUT;
+			walk.seen.add(input);
+			walk.depth++;
 			try {
-				return input.map((item) => this.sanitizeDetail(item, seen)).filter((item) => item !== undefined);
+				return Array.isArray(input) ? this.sanitizeArray(input, walk) : this.sanitizeObject(input, walk);
 			} finally {
-				seen.delete(input);
+				walk.depth--;
+				walk.seen.delete(input);
 			}
+		},
+
+		// Both stop at the first value that no longer fits, so what is left of a huge list costs nothing.
+		sanitizeArray: function (input, walk) {
+			const output = [];
+			for (let index = 0; index < input.length; index++) {
+				const spent = walk.left <= 0;
+				const value = this.sanitizeDetail(input[index], walk);
+				if (value !== undefined) output.push(value);
+				if (spent) break;
+			}
+			return output;
 		},
 
 		// Page events cross into the content script's isolated world. Their plain
@@ -130,23 +160,25 @@
 			return proto === Object.prototype || proto === null || Object.getPrototypeOf(proto) === null;
 		},
 
-		sanitizeObject: function (input, seen) {
-			if (seen.has(input)) {
-				return '[Circular]';
+		sanitizeObject: function (input, walk) {
+			const output = {};
+			for (const key of Object.keys(input)) {
+				const spent = walk.left <= 0;
+				const name = this.cutText(key);
+				const value = this.sanitizeDetail(input[key], walk);
+				if (value !== undefined) output[name] = value;
+				walk.left -= name.length;
+				if (spent) break;
 			}
-			seen.add(input);
-			try {
-				const output = {};
-				Object.keys(input).forEach((key) => {
-					const value = this.sanitizeDetail(input[key], seen);
-					if (value !== undefined) {
-						output[key] = value;
-					}
-				});
-				return output;
-			} finally {
-				seen.delete(input);
-			}
+			return output;
+		},
+
+		// The captured event as it is sent, or, where it is still too large in all, only what names it.
+		boundedEvent: function (event) {
+			if (JSON.stringify(event).length <= this.MAX_CAPTURE_CHARS) return event;
+			const { eventTime, target, targetKey, timestamp, type } = event;
+			const named = target && { id: this.cutText(String(target.id), 1000), tagName: target.tagName, className: '', attributes: [] };
+			return { type, timestamp, eventTime, targetKey, target: named, detail: { captureTruncated: true } };
 		},
 
 		// What a captured event carries besides its target: the sanitized detail, a summary of

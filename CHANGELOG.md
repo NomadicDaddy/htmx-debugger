@@ -16,6 +16,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The panel keeps the newest 1,000 events. On a page that stayed open, its list and its memory used to
   grow without end. When older events are dropped, a line above the list says how many.
+- A very large event stays readable. Texts over 64 KiB, such as a long response, are cut with a note of how
+  much is missing. Before, Chrome left out all of an event's details above 256 KiB, and Firefox had no
+  limit at all.
 
 ### Security
 

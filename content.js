@@ -172,7 +172,7 @@
 
 				this.sendMessage({
 					type: 'HTMX_EVENT',
-					data: eventInfo,
+					data: core.boundedEvent(eventInfo),
 					documentId: this.documentId,
 				});
 			} catch (error) {

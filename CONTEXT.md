@@ -40,6 +40,12 @@ attribute as a name and value, and `hxAttributes`, the subset whose names start 
 read through `Element.prototype` so a form control named `id` or `attributes` cannot shadow it.
 A non-element target (document, window) gives empty fields.
 
+**Size limit**
+: One captured event weighs at most 256 KiB as JSON, on every path. Before that, single parts are cut
+where they are copied: a text at 64 KiB, one element's attributes at 32 KiB together, a detail at
+128 KiB in all and 20 levels deep. What is missing shows as "… (N more characters)" or "[Left out: too
+large]". An event that is still too large keeps its type, times and element, and `captureTruncated`.
+
 **Pending events**
 : Captured events the background script holds while the tab has no connected panel, up to 250 per
 tab with the oldest dropped first. The buffer is replayed when the panel connects and discarded

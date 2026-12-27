@@ -15,7 +15,7 @@
 	// The page can dispatch the relay event itself, so the receiver enforces the bound and the
 	// shape too: only these fields are taken, and nothing larger than page-capture.js would send.
 	const RELAY_FIELDS = ['detail', 'xhr', 'responseHeaders', 'swapTarget'];
-	const MAX_RELAY_CHARS = 256 * 1024;
+	const { MAX_CAPTURE_CHARS } = globalThis.__htmxDebuggerCore;
 	// Relays waiting for their event within one task. Real nesting is a handful deep.
 	const MAX_PENDING_RELAYS = 64;
 	let cleanupScheduled = false;
@@ -34,7 +34,7 @@
 		if (accepted.responseHeaders !== undefined && !isObject(accepted.responseHeaders)) return null;
 		if (accepted.swapTarget !== undefined && !isObject(accepted.swapTarget)) return null;
 		try {
-			if (JSON.stringify(accepted).length > MAX_RELAY_CHARS) return null;
+			if (JSON.stringify(accepted).length > MAX_CAPTURE_CHARS) return null;
 		} catch {
 			return null;
 		}

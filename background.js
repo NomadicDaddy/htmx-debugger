@@ -4,6 +4,7 @@ import {
 	flushPendingEvents,
 	forwardEventToPanel,
 	heartbeatIntervals,
+	isOversizedEvent,
 	newestDocumentId,
 	noteDocument,
 	pendingEvents,
@@ -167,6 +168,11 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
 	// reaches it: a panel's init flushes at once, and a full queue evicts its oldest entries across
 	// every tab, so a queued check could be late or lost (Morticia #49141, Roger #49138, #49159).
 	if (request && request.type === 'CONNECTION_TEST' && sender.tab) noteDocument(sender.tab.id, request);
+	if (isOversizedEvent(request)) {
+		logWithTimestamp(`Dropped an oversized event of tab ${sender.tab?.id}`);
+		sendResponse({ status: 'Event too large' });
+		return false;
+	}
 	// Use queueMessage instead of directly calling handleMessage
 	queueMessage(request, sender, sendResponse);
 	return true; // Indicate that the response is sent asynchronously
