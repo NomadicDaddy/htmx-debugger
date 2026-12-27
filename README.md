@@ -1,4 +1,4 @@
-# htmx-debugger v1.3.0 - 2026-11-13
+# htmx-debugger v1.3.1 - 2026-12-26
 
 ## Overview
 
@@ -188,6 +188,8 @@ By using htmx-debugger, users can be assured that their privacy is respected and
 
 ## Version History
 
+- v1.3.1 (2026-12-26): The whole event list can be scrolled again, Firefox shows the status of htmx 2
+  requests, and events held for a closed tab or an earlier page are discarded
 - v1.3.0 (2026-11-13): Request details, element markup with a swap's before and after, and request
   durations now show in the panel on real htmx 2 and 4 pages; the Chrome build requires Chrome 111
 - v1.2.2 (2026-11-04): Captured the released htmx 4.0.1 final-swap event and Fetch response details,
