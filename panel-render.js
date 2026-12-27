@@ -4,6 +4,15 @@
 globalThis.__htmxDebuggerPanelRender = (() => {
 	const a11y = globalThis.__htmxDebuggerPanelA11y;
 
+	// An entry's key names the entry itself, not its place in the group: the oldest entries drop out, and
+	// a place would then hand one entry's open state and focus to the next.
+	const entryIds = new WeakMap();
+	let nextEntryId = 0;
+	function entryKeyOf(groupName, entry) {
+		if (!entryIds.has(entry)) entryIds.set(entry, nextEntryId++);
+		return `${groupName}|${entryIds.get(entry)}`;
+	}
+
 	// Groups are h2 under the panel's h1, entries h3, and an entry's sections h4, each disclosure a
 	// native button inside its heading.
 	function createGroupElement(groupName, events) {
@@ -13,8 +22,8 @@ globalThis.__htmxDebuggerPanelRender = (() => {
 
 		const eventsContainer = document.createElement('div');
 		eventsContainer.className = 'events-container hidden';
-		events.forEach((event, index) => {
-			eventsContainer.appendChild(createEventElement(event, `${groupName}|${index}`));
+		events.forEach((event) => {
+			eventsContainer.appendChild(createEventElement(event, entryKeyOf(groupName, event)));
 		});
 
 		groupElement.appendChild(
@@ -34,6 +43,7 @@ globalThis.__htmxDebuggerPanelRender = (() => {
 		const eventElement = document.createElement('div');
 		eventElement.className = 'htmx-event border-t border-gray-200 mb-4';
 		eventElement.dataset.eventType = eventData.type;
+		eventElement.dataset.entry = entryKey;
 
 		const eventContent = document.createElement('div');
 		eventContent.className = 'event-content hidden px-4 py-2 bg-white';
@@ -218,5 +228,12 @@ globalThis.__htmxDebuggerPanelRender = (() => {
 		return section;
 	}
 
-	return { createGroupElement };
+	function messageLine(message, className) {
+		const messageElement = document.createElement('p');
+		messageElement.className = `${className} py-1`;
+		messageElement.textContent = message;
+		return messageElement;
+	}
+
+	return { createGroupElement, messageLine };
 })();

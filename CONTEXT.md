@@ -60,13 +60,22 @@ duration, and displayed snapshot match. The header lists every occurrence's time
 expanded details describe the first occurrence.
 _Avoid_: "event" when the folded entry is meant; one entry can stand for many events.
 
+**Panel history**
+: The occurrences the panel keeps: the newest 1,000 across all groups. When one more arrives, the
+oldest is dropped, whichever group it is in, and a line above the groups says how many are gone. A
+folded entry loses its oldest timestamp first and keeps its details. Clear Events and a document
+change start the count again.
+_Avoid_: "event limit", which is the content script's limit on capturing.
+
 **Request duration**
 : The elapsed time between matching before-request and after-request events on the same element
-and with the same verb and path. The after-request entry shows it in whole milliseconds.
+and with the same verb and path. The after-request entry shows it in whole milliseconds. The panel
+remembers the newest 200 starts for up to 10 minutes, so a longer request shows no duration.
 
 **Element snapshot**
 : The captured markup included in an entry. When the panel pairs a swap's start with its end by
-target ID, the completed entry can show the swap target's before and after markup.
+target ID, the completed entry can show the swap target's before and after markup. The markup before
+a swap is remembered like a request's start: the newest 200, for up to 10 minutes.
 
 **Filter**
 : The All, Requests and Responses buttons. Requests and Responses match each entry's exact event

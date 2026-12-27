@@ -19,6 +19,7 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
   after-request event
 - The markup of each event's element, and for a swap the target's markup before and after it
 - Events fired before the DevTools panel opens are kept (up to 250 per tab) and shown when it opens
+- The panel keeps the newest 1,000 events and says how many older ones it dropped
 - Search to filter events by their content
 - A clear button that asks for a second press before it discards the captured events
 - Usable from the keyboard, with states and diagnostics announced to screen readers
@@ -153,6 +154,7 @@ release zips to `releases/`.
 - `panel-a11y.js`: The panel's keyboard disclosures, screen-reader announcer and two-step Clear, loaded before `panel.js`
 - `panel-render.js`: The DOM for each event group, entry and section, loaded before `panel.js`
 - `panel-request.js`: Each entry's request summary, request duration and element snapshot, loaded before `panel.js`
+- `panel-history.js`: The limit on how many events the panel keeps, loaded before `panel.js`
 - `panel-connection.js`: The panel's port to the background script, its heartbeat watch and reconnects, loaded before `panel.js`
 - `panel.js`: Panel functionality for handling event display and debugger features
 

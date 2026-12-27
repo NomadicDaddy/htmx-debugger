@@ -1,9 +1,32 @@
 /* global noteNavigationWrite */
 /* exported requestStarts, beforeSwapMarkup */
-/* exported timeRequest, requestSummary, elementSnapshot, pairSwapSnapshot */
+/* exported timeRequest, requestSummary, elementSnapshot, pairSwapSnapshot, forgetExpiredCorrelations */
 // What the panel reads from a captured event besides its target: the request it describes, that
 // request's duration, and the element snapshot with a swap's Before and After. panel.html loads
 // this before panel.js, which builds each entry with it.
+
+// What an event leaves for a later one of the same request or swap: a start time, or the markup before
+// the swap. The later event may never come, so each map keeps the newest MAX_CORRELATIONS and forgets
+// one after MAX_CORRELATION_AGE_MS. A request that takes longer than that shows no duration.
+const MAX_CORRELATIONS = 200;
+const MAX_CORRELATION_AGE_MS = 10 * 60 * 1000;
+
+function remember(map, key, value) {
+	// Taken out first, so that a key written again counts as the newest.
+	map.delete(key);
+	map.set(key, { at: Date.now(), value });
+	if (map.size > MAX_CORRELATIONS) map.delete(map.keys().next().value);
+	noteNavigationWrite(map, key);
+}
+
+function forgetExpiredCorrelations() {
+	const oldestAllowed = Date.now() - MAX_CORRELATION_AGE_MS;
+	for (const map of [requestStarts, beforeSwapMarkup]) {
+		for (const [key, { at }] of map) {
+			if (at < oldestAllowed) map.delete(key);
+		}
+	}
+}
 
 // A request's duration: from its before-request event to its after-request event on the same
 // element with the same verb and path, measured on the events' own high-resolution times. Shown
@@ -19,23 +42,22 @@ function timeRequest(entry, event) {
 	if (!entry.request || typeof event.eventTime !== 'number' || typeof event.targetKey !== 'number') return;
 	const key = `${event.targetKey} ${entry.request.verb ?? ''} ${entry.request.path ?? ''}`;
 	if (REQUEST_START_TYPES.includes(entry.type)) {
-		requestStarts.set(key, event.eventTime);
-		noteNavigationWrite(requestStarts, key);
+		remember(requestStarts, key, event.eventTime);
 	} else if (REQUEST_END_TYPES.includes(entry.type) && requestStarts.has(key)) {
-		const duration = Math.round(event.eventTime - requestStarts.get(key));
+		const duration = Math.round(event.eventTime - requestStarts.get(key).value);
 		requestStarts.delete(key);
 		if (duration >= 0) entry.request = { ...entry.request, duration };
 	}
 }
 
-// The request an event describes, read from where htmx actually puts it: htmx 2's requestConfig
-// (verb, path) and pathInfo, the XHR's status and the parsed response headers; htmx 4's
-// ctx.request (method, action) and ctx.response (status, headers). xhr.url and xhr.method, which
-// the panel once relied on, do not exist on an XMLHttpRequest. Null when the event names no request.
 // An XHR reads status 0 until its response arrives, and again when it failed or was aborted. So a 0
 // says something only on an event that follows the request's end; before that it is no status yet.
 const NO_RESPONSE_TYPES = [...REQUEST_END_TYPES, 'htmx:sendAbort', 'htmx:sendError', 'htmx:timeout', 'htmx:xhr:abort', 'htmx:xhr:loadend'];
 
+// The request an event describes, read from where htmx actually puts it: htmx 2's requestConfig
+// (verb, path) and pathInfo, the XHR's status and the parsed response headers; htmx 4's
+// ctx.request (method, action) and ctx.response (status, headers). xhr.url and xhr.method, which
+// the panel once relied on, do not exist on an XMLHttpRequest. Null when the event names no request.
 function requestSummary(event) {
 	const detail = event.detail && typeof event.detail === 'object' ? event.detail : {};
 	const config = detail.requestConfig && typeof detail.requestConfig === 'object' ? detail.requestConfig : {};
@@ -77,9 +99,8 @@ function pairSwapSnapshot(entry, info) {
 	if (!id || !entry.snapshot || entry.snapshot.markup === undefined) return;
 	const key = `${info.tagName}#${id}`;
 	if (BEFORE_SWAP_TYPES.includes(entry.type)) {
-		beforeSwapMarkup.set(key, entry.snapshot.markup);
-		noteNavigationWrite(beforeSwapMarkup, key);
+		remember(beforeSwapMarkup, key, entry.snapshot.markup);
 	} else if (AFTER_SWAP_TYPES.includes(entry.type) && beforeSwapMarkup.has(key)) {
-		entry.beforeSwap = beforeSwapMarkup.get(key);
+		entry.beforeSwap = beforeSwapMarkup.get(key).value;
 	}
 }

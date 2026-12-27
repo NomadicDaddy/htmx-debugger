@@ -12,17 +12,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The Firefox add-on declares that it collects no data. Firefox 140 and later can show that; older
   versions run the add-on as before.
 
+### Changed
+
+- The panel keeps the newest 1,000 events. On a page that stayed open, its list and its memory used to
+  grow without end. When older events are dropped, a line above the list says how many.
+
 ### Security
 
 - The extension no longer writes what it captures to its own consoles. Passwords, authorization headers
   and tokens from a page's requests used to be copied into the console of the background script and of
   the panel, where **Clear Events** did not remove them. Those lines now name only the kind of message
-  and the tab. The panel still shows every event in full.
+  and the tab. The panel still shows every event in full. A console that was open during the update
+  keeps its old lines until you clear it.
 
 ### Fixed
 
 - A request that failed or was aborted shows **Status: 0** in its Request section. It used to show no
   status there and "N/A" in the full event data.
+- After a reload, an entry of the new page no longer opens by itself because the entry in its place on
+  the old page was open.
 
 ## [1.3.1] - 2026-12-26
 

@@ -1,4 +1,5 @@
-/* global initializePanel, timeRequest, requestSummary, elementSnapshot, pairSwapSnapshot */
+/* global initializePanel, timeRequest, requestSummary, elementSnapshot, pairSwapSnapshot, forgetExpiredCorrelations */
+/* global dropOldestOccurrences, droppedNotice */
 /* global requestStarts:writable, beforeSwapMarkup:writable */
 /* exported handleHtmxEvent, addDebugMessage, noteNavigationWrite */
 console.log('Panel script loaded. Tab ID:', chrome.devtools.inspectedWindow.tabId);
@@ -15,6 +16,7 @@ const render = globalThis.__htmxDebuggerPanelRender;
 // Every reset goes through here, so no plain-object store can come back by Clear or navigation.
 const newEventGroups = () => Object.create(null);
 let eventGroups = newEventGroups();
+let droppedOccurrences = 0;
 let activeFilter = 'ALL';
 const FILTER_EVENT_TYPES = {
 	REQUEST: ['htmx:beforeRequest', 'htmx:before:request', 'htmx:beforeSend', 'htmx:before:send', 'htmx:xhr:loadstart'],
@@ -30,22 +32,28 @@ function updateDebugInfo() {
 	debugInfo.querySelectorAll('.event-group').forEach((group) => {
 		expansion.set(group.dataset.group, {
 			open: isOpen(group.querySelector('.events-container')),
-			entries: Array.from(group.querySelectorAll('.htmx-event'), (entry) => ({
-				open: isOpen(entry.querySelector('.event-content')),
-				fullDataOpen: isOpen(entry.querySelector('.full-data-content')),
-			})),
+			entries: new Map(
+				Array.from(group.querySelectorAll('.htmx-event'), (entry) => [
+					entry.dataset.entry,
+					{
+						open: isOpen(entry.querySelector('.event-content')),
+						fullDataOpen: isOpen(entry.querySelector('.full-data-content')),
+					},
+				])
+			),
 		});
 	});
 	const focusKey = a11y.focusedKey();
 	debugInfo.innerHTML = '';
+	if (droppedOccurrences > 0) debugInfo.appendChild(render.messageLine(droppedNotice(droppedOccurrences), 'text-yellow-800'));
 
 	Object.entries(eventGroups).forEach(([groupName, events]) => {
 		const groupElement = render.createGroupElement(groupName, events);
 		const state = expansion.get(groupName);
 		if (state) {
 			a11y.setExpanded(groupElement.querySelector('.group-header'), groupElement.querySelector('.events-container'), state.open);
-			groupElement.querySelectorAll('.htmx-event').forEach((entry, index) => {
-				const entryState = state.entries[index];
+			groupElement.querySelectorAll('.htmx-event').forEach((entry) => {
+				const entryState = state.entries.get(entry.dataset.entry);
 				if (!entryState) return;
 				a11y.setExpanded(entry.querySelector('.event-header'), entry.querySelector('.event-content'), entryState.open);
 				a11y.setExpanded(entry.querySelector('.full-data-toggle'), entry.querySelector('.full-data-content'), entryState.fullDataOpen);
@@ -64,6 +72,7 @@ a11y.confirmingClear(document.getElementById('clear-button'), {
 	clear: () => {
 		document.getElementById('debug-info').innerHTML = '<p class="text-gray-500 text-center py-4">Debug information cleared. Waiting for new htmx events…</p>';
 		eventGroups = newEventGroups();
+		droppedOccurrences = 0;
 		beforeSwapMarkup = new Map();
 		requestStarts = new Map();
 	},
@@ -103,11 +112,7 @@ function filterDebugInfo() {
 }
 
 function addDebugMessage(message, className = 'text-gray-600') {
-	const debugInfo = document.getElementById('debug-info');
-	const messageElement = document.createElement('p');
-	messageElement.className = `${className} py-1`;
-	messageElement.textContent = message;
-	debugInfo.appendChild(messageElement);
+	document.getElementById('debug-info').appendChild(render.messageLine(message, className));
 	a11y.announce(message);
 }
 
@@ -210,6 +215,7 @@ chrome.devtools.network.onNavigated.addListener(function () {
 			if (fresh.length > 0) kept[groupName] = fresh;
 		}
 		eventGroups = kept;
+		droppedOccurrences = 0;
 		forgetStale(requestStarts, check);
 		forgetStale(beforeSwapMarkup, check);
 		updateDebugInfo();
@@ -232,6 +238,8 @@ function handleHtmxEvent(event) {
 		console.warn(`Received an event that is no object: ${typeof event}`);
 		return;
 	}
+
+	forgetExpiredCorrelations();
 
 	// Determine the event type and timestamp
 	let eventType = event.type || (event.detail && event.detail.type) || 'unknown';
@@ -269,6 +277,8 @@ function handleHtmxEvent(event) {
 		// Otherwise, add the new event to the group
 		eventGroups[groupName].push(normalizedEvent);
 	}
+
+	droppedOccurrences += dropOldestOccurrences(eventGroups);
 
 	// Update the display
 	updateDebugInfo();

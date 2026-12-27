@@ -45,6 +45,7 @@ Copy-Item -Path '.\panel.html' -Destination './dist/panel.html' -Force -Verbose
 Copy-Item -Path '.\panel-a11y.js' -Destination './dist/panel-a11y.js' -Force -Verbose
 Copy-Item -Path '.\panel-render.js' -Destination './dist/panel-render.js' -Force -Verbose
 Copy-Item -Path '.\panel-request.js' -Destination './dist/panel-request.js' -Force -Verbose
+Copy-Item -Path '.\panel-history.js' -Destination './dist/panel-history.js' -Force -Verbose
 Copy-Item -Path '.\panel-connection.js' -Destination './dist/panel-connection.js' -Force -Verbose
 Copy-Item -Path '.\panel.js' -Destination './dist/panel.js' -Force -Verbose
 Copy-Item -Path '.\readme.md' -Destination './dist/readme.md' -Force -Verbose
