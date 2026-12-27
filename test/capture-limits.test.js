@@ -101,6 +101,14 @@ test('very many small values count as much as a few large ones', () => {
 	expect(core.sanitizeDetail(Array.from({ length: 10_000 }, () => 7))).toHaveLength(10_000);
 });
 
+test('a cut detail ends in the marker when a function comes next', () => {
+	const core = loadCore();
+	const long = Array.from({ length: 3 }, () => 'x'.repeat(60_000));
+	expect(core.sanitizeDetail([...long, () => {}, 'after']).at(-1)).toBe(core.LEFT_OUT);
+	expect(core.sanitizeDetail({ ...long, then() {} }).then).toBe(core.LEFT_OUT);
+	expect(core.sanitizeDetail(['short', () => {}, 'after'])).toEqual(['short', 'after']);
+});
+
 test('a detail nested too deeply ends in the marker', () => {
 	const core = loadCore();
 	let nested = { end: true };

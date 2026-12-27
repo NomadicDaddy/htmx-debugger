@@ -51,9 +51,10 @@
 		// what may still be copied, and once it is used up every further value is the LEFT_OUT marker.
 		// Counting afterward would mean building the whole copy first.
 		sanitizeDetail: function (input, walk = { depth: 0, left: this.MAX_DETAIL_CHARS, seen: new WeakSet() }) {
+			// Before a function is skipped: a cut list must end in the marker whatever comes next in it.
+			if (walk.left <= 0) return this.LEFT_OUT;
 			const inputType = typeof input;
 			if (inputType === 'function') return undefined;
-			if (walk.left <= 0) return this.LEFT_OUT;
 			if (input === null || input === undefined) return this.counted(null, walk);
 			if (inputType === 'number' || inputType === 'boolean') return this.counted(input, walk);
 			if (inputType === 'string') return this.counted(this.cutText(input), walk);
