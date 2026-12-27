@@ -54,7 +54,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Documented the contributor prerequisites and how to run the extension's regression suite.
 - The panel's search placeholder and its three waiting messages end in a true ellipsis (…) rather
-  than three full stops.
+  than three periods.
 - Each captured event now travels as one message type per hop: `HTMX_EVENT` from the page to the
   background script and `HTMX_EVENT_FOR_PANEL` from there to the panel. The older alias types are
   no longer accepted. What the panel shows is unchanged.
@@ -134,7 +134,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   same control when new events arrive. The headings now run in order: groups, then entries, then
   an entry's sections.
 - The search box has a visible "Search events" label, and the selected filter is announced as
-  pressed rather than shown only by colour.
+  pressed rather than shown only by color.
 - Screen readers announce connection changes once, when they happen, and each diagnostic line
   (errors, the reload notice) through a separate announcer; the event list itself stays quiet.
 - Clear Events asks first when there's something to clear: press it once and it reads "Press
@@ -153,7 +153,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The release build runs the test suite (`bun run test`) after lint and stops before touching
   `dist/` or `releases/` if a test fails. New tests cover the background relay's queue and per-tab
   limits, the content script's capture window, error breaker, clone-failure warning and shutdown
-  after the extension reloads, and the panel's keyboard and screen-reader behaviour.
+  after the extension reloads, and the panel's keyboard and screen-reader behavior.
 
 ## [1.2.2] - 2026-11-04
 
@@ -274,7 +274,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - The event log now records the parsed HTTP response headers for every htmx request that runs over
-  an XHR, and it captures `htmx:xhr:abort` events when a request is cancelled.
+  an XHR, and it captures `htmx:xhr:abort` events when a request is canceled.
 
 ### Changed
 

@@ -69,7 +69,7 @@ a11y.confirmingClear(document.getElementById('clear-button'), {
 	},
 });
 
-// The selected filter is told by aria-pressed as well as by colour, and its colours, hover included,
+// The selected filter is told by aria-pressed as well as by color, and its colors, hover included,
 // keep white text at 4.5:1 or better.
 const ACTIVE_FILTER_CLASSES = ['active', 'bg-blue-700', 'text-white', 'hover:bg-blue-800'];
 const INACTIVE_FILTER_CLASSES = ['bg-gray-200', 'text-gray-700', 'hover:bg-gray-300'];

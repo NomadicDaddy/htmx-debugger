@@ -92,7 +92,7 @@ test('Clear asks first: one press keeps every capture, a second clears, waiting 
 	clear.click();
 	clear.dispatch('keydown', { key: 'Escape' });
 	expect(captured()).toBe(1);
-	expect(spoken()).toBe('Clear cancelled. Captured events kept.');
+	expect(spoken()).toBe('Clear canceled. Captured events kept.');
 	clear.click();
 	clear.click();
 	expect(captured()).toBe(0);

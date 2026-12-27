@@ -66,7 +66,7 @@ globalThis.__htmxDebuggerPanelA11y = (() => {
 		};
 		const cancel = () => {
 			disarm();
-			announce('Clear cancelled. Captured events kept.');
+			announce('Clear canceled. Captured events kept.');
 		};
 		button.addEventListener('click', () => {
 			if (armed === null && hasCaptures()) {

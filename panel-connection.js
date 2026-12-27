@@ -135,7 +135,7 @@ function handlePanelMessage(message) {
 		updateConnectionStatus(true);
 	} else if (message.type === 'ERROR') {
 		console.error('Received error message:', message.error);
-		// Content-script errors are labelled by source; a missing source means the error came
+		// Content-script errors are labeled by source; a missing source means the error came
 		// from the background script itself.
 		const source = message.source === 'content-script' ? ' [content script]' : ' [background]';
 		addDebugMessage(`Error${source}: ${message.error}`, 'text-red-700');
