@@ -14,8 +14,7 @@ htmx-debugger is a powerful browser extension (compatible with Chrome and Firefo
 - A timestamp for every occurrence of each event
 - Request and response details (htmx 4: request method and URL, Fetch response status and headers;
   htmx 2: request verb and path, XHR status and response headers), verified on live pages in Chrome
-  111 and later. In Firefox they are read through a different mechanism that has not yet been
-  verified on a live page.
+  111 and later, and in Firefox 162 with htmx 2.0.11 and 4.0.1
 - Each completed request's duration in milliseconds, from its before-request event to its
   after-request event
 - The markup of each event's element, and for a swap the target's markup before and after it

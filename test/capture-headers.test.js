@@ -58,6 +58,25 @@ test('Headers that cannot be read at all become a placeholder, not a dropped eve
 	expect(core.sanitizeDetail({ headers: unreadable })).toEqual({ headers: '[Headers]' });
 });
 
+test("the page's XMLHttpRequest keeps its status although it is no instance of this world's class", () => {
+	const context = createContext({ console, XMLHttpRequest: class {} });
+	runScripts(context, CAPTURE_SCRIPTS);
+	const core = runInContext('__htmxDebuggerCore', context);
+	// A real request keeps its status in getters on its prototype, so copying its own keys finds none.
+	class PageRequest {
+		get status() {
+			return 200;
+		}
+		get statusText() {
+			return 'OK';
+		}
+		get [Symbol.toStringTag]() {
+			return 'XMLHttpRequest';
+		}
+	}
+	expect(core.sanitizeDetail({ xhr: new PageRequest() })).toEqual({ xhr: { status: 200, statusText: 'OK' } });
+});
+
 test('real Headers are unchanged', () => {
 	const core = loadCore();
 	expect(core.sanitizeDetail(new globalThis.Headers({ 'x-probe': 'yes' }))).toEqual({ 'x-probe': 'yes' });

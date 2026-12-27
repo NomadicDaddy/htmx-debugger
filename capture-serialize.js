@@ -1,4 +1,4 @@
-/* global Element, XMLHttpRequest, Event */
+/* global Element, Event */
 /**
  * Detail serialization for capture-core.js's helpers. Both worlds load this right after
  * capture-core.js and before their own consumer, and it adds its rules to the same single global,
@@ -57,8 +57,10 @@
 			const tag = Object.prototype.toString.call(input);
 			if (tag === '[object Headers]') return this.headersObject(input);
 			if (tag === '[object Response]') return this.responseInfo(input, seen);
+			// By tag, not instanceof: Firefox's content script has an XMLHttpRequest of its own, so the
+			// page's one fails instanceof there and its status was lost.
+			if (tag === '[object XMLHttpRequest]') return this.getXhrInfo(input);
 			if (typeof Element !== 'undefined' && input instanceof Element) return this.getElementInfo(input);
-			if (typeof XMLHttpRequest !== 'undefined' && input instanceof XMLHttpRequest) return this.getXhrInfo(input);
 			if (typeof Event !== 'undefined' && input instanceof Event) return this.eventInfo(input);
 			if (input && input.constructor && input.constructor.name === 'ValidityState') return this.validityFlags(input);
 			if (Array.isArray(input)) return this.sanitizeArray(input, seen);

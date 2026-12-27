@@ -13,6 +13,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pixels and could not be scrolled, so events and details below that edge, such as a request's
   duration, were out of reach, and in a low panel the list showed nothing at all. The whole panel now
   scrolls as one page. This affected Chrome and Firefox since 1.1.1.
+- In Firefox, a request made with htmx 2 shows its status in the panel. Firefox gives the content
+  script the page's request object from another JavaScript world, so the extension did not recognize
+  it and passed on only its name.
 - Elements whose `id` is `constructor`, `__proto__` or `toString` now group and fold in the panel
   like any other id. The panel kept its event groups in a plain object, so such a valid element id
   collided with the object's inherited properties: `__proto__` mutated the store instead of holding
@@ -89,7 +92,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `page-capture.js`, builds the same sanitized detail in the page and relays it to the content
   script during the event's own dispatch. The capture helpers moved into `capture-core.js`, which
   both scripts load. In Firefox the content script reads the page's detail through
-  `wrappedJSObject`; that path is not yet verified on a live page.
+  `wrappedJSObject`.
 - Each request event in the panel now has a Request section with the real verb and path, the
   status and the response headers: from `requestConfig` and `pathInfo` on htmx 2, and from
   `ctx.request` and `ctx.response` on htmx 4. The panel used to drop the captured XHR summary and
